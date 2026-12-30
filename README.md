@@ -1,2 +1,143 @@
-# CLC_DK2
-CLC_DK2 is a Death Knight priority casting HUD for all specs, PVE and PVP for death knights.
+# CLC DK2
+
+**Version:** 1.0.0  
+**Game Version:** World of Warcraft: Wrath of the Lich King (3.3.5a / Interface `30300`)  
+**Author:** Copper  
+**Credits:** Based on the original `CLC_DK` addon by **Nu7a (Threk)**
+
+**CLC DK2** is a lightweight, Death Knight-only HUD for WoW 3.3.5a featuring a predictive 6-rune priority queue, 12 configurable tracker slots per profile, automatic **PvE DPS / Tanking / PvP** mode switching, cooldown-aware Runic Power banking, a docked 6-rune strip, a target cast bar with target-of-target alerts, and Heroism/Bloodlust-adjusted Time-To-Die (TTD) tracking.
+
+The addon stays completely dormant on all non-Death Knight characters.
+
+![CLC_MAGE Panel](https://i.imgur.com/Z1L5UGH.png)
+
+---
+
+## Installation
+
+### Option 1: Download from Releases (Recommended)
+1. Open the **Releases** section on the right side of this GitHub repository.
+2. Download the latest release `.zip` archive (for example, `CLC_DK2-v1.0.0.zip`).
+3. Extract the archive into your WoW AddOns folder:
+   ```text
+   World of Warcraft\Interface\AddOns\
+   ```
+4. Confirm that your folder structure looks like this (no extra nested folder):
+   ```text
+   Interface\AddOns\CLC_DK2\CLC_DK2.toc
+   ```
+5. Launch World of Warcraft (or type `/reload` if you are already in-game) and verify **CLC DK2** is enabled on the character select screen.
+
+### Option 2: Download Using the Green `<> Code` Button
+1. On the main page of this GitHub repository, click the green **`<> Code`** button and select **Download ZIP**.
+2. Extract the downloaded `.zip` file.
+3. **Rename the extracted folder** from `CLC_DK2-main` (or `CLC_DK2-master`) to **`CLC_DK2`**.
+   > **Important:** WoW will not load the addon unless the folder name matches `CLC_DK2.toc` exactly.
+4. Move the renamed `CLC_DK2` folder into:
+   ```text
+   World of Warcraft\Interface\AddOns\
+   ```
+5. Confirm `Interface\AddOns\CLC_DK2\CLC_DK2.toc` exists directly inside the folder, then launch WoW.
+
+---
+
+## Features
+
+### Automatic Spec, Glyph & Presence Detection
+* **Dual Spec Auto-Sync:** Automatically detects **Unholy**, **Frost**, or **Blood** via your active talent group (with a spellbook failsafe at login).
+* **Automatic Glyph Scanning:** Reads your equipped glyphs automatically, including **Glyph of Disease** (Pestilence disease refreshes), **Glyph of Frost Strike** (32 RP cost), **Glyph of Howling Blast** (Frost Fever application), and **Glyph of Scourge Strike** (disease extensions).
+* **Presence-Aware GCDs:** Dynamically adjusts simulation timing between `1.0s` (Unholy Presence) and `1.5s` (Blood/Frost Presence).
+
+### Automatic 3-Mode Switching (`PvE` / `Tank` / `PvP`) + Clickable HUD Mode Pill
+When set to `AUTO`, **CLC DK2** resolves your active mode using a strict priority hierarchy so defensive PvP stance-dancing and PvE tank enchants never clash:
+1. **Arena or Battleground Instance** -> **`PVP`**
+2. **Resilience Rating `>= 250`** *(configurable `0–1200`)* -> **`PVP`** *(ignores minor PvE tank shoulder enchants)*
+3. **Open-World Hostile Player Target** *(optional, 10s combat grace; disabled inside dungeons/raids)* -> **`PVP`**
+4. **Frost Presence Active** *(checked only when not in PvP)* -> **`TANK`**
+5. **Fallback** -> **`PVE`**
+
+A compact **`PVE` / `PVP` / `TANK` Mode Pill** sits on the bottom-right of the HUD and stays clickable even while the frame is locked:
+* **Left-Click:** Cycles manual overrides (`AUTO` -> `PVP` -> `PVE` -> `TANK` -> `AUTO`). Manual overrides display a `*` prefix and gold border.
+* **Right-Click:** Snaps immediately back to `AUTO`.
+
+### Predictive 6-Rune Priority Engine
+The center 3-slot queue (`NOW`, `2`, `3`) simulates all 6 individual rune slots ahead of time:
+* **Death Rune Conversion Modeling:** Accurately forecasts **Blood of the North** (Frost), **Reaping** (Unholy), and **Death Rune Mastery** (Blood), plus the 3.3.5a **2.5-second rune grace period**.
+* **Talented RP & Dead-GCD Lookahead:** Accounts for **Chill of the Grave** and **Dirge** Runic Power gains, holds a Blood/Death rune when a **Glyph of Disease** Pestilence refresh is imminent, skips unnecessary late-fight disease refreshes based on TTD, and looks ahead up to `4.0s` to the next recharging rune so icons do not flicker empty.
+* **PvE DPS Specs:**
+  * **Unholy:** Diseases (Pestilence w/ Glyph of Disease or Icy Touch + Plague Strike), Bone Shield, optional Ghoul Frenzy, anti-cap Death Coil, optional single-target Death and Decay weaving (Morbidity builds), Scourge Strike, native-Blood Blood Strike (maintaining Desolation & Reaping without eating Death Runes), Death Coil dump, and Horn of Winter filler.
+  * **Frost:** Diseases (including free Rime Howling Blast when Glyph of Howling Blast is equipped), anti-cap Frost Strike, Killing Machine Frost Strike priority, Obliterate, native-Blood Blood Strike (Blood of the North), Rime (Freezing Fog) Howling Blast, Frost Strike dump, and Horn of Winter filler.
+  * **Blood:** Diseases, anti-cap Death Coil, Heart Strike (consuming both Blood and DRM Death Runes, falling back to Blood Strike if untalented), native F+U Death Strike (converting F+U into Death Runes without consuming existing Death Runes), Death Coil dump, and Horn of Winter filler.
+* **Spec-Aware Tanking (Blood, Frost & Unholy):**
+  * Highlights off-GCD **Rune Strike** whenever usable (`>= 20 RP`) and not yet queued without stalling your GCD queue.
+  * Maintains mandatory **Frost Fever** (-20% boss attack speed) and **Blade Barrier** (5% damage reduction) when talented.
+  * Supports both **Balanced** (Death Strike sustain/DRM, HP%-based Death Strike pivots for Frost/Unholy tanks, Bone Shield priority for Unholy, Annihilation check for Frost) and **Snap Threat** (Icy Touch spam on Frost/Death runes with emergency Death Strike sustain).
+* **PvP Engine (Unholy, Frost & Blood):**
+  * Uses **Chains of Ice** for Frost Fever + snare (toggleable), maintains **Bone Shield**, and pivots F+U runes into **Death Strike** below your configured HP% threshold (automatically raising the floor to at least `75%` when stance-dancing into Frost Presence).
+  * **Lichborne Self-Heal Override:** Highlights self-cast **Death Coil (`SELF`)** while Lichborne is active and your HP is below your threshold, bypassing RP reserves for emergency healing.
+  * **Out-of-Melee / Kited Logic:** Smoothly switches to Chains of Ice, free Rime Howling Blast (Frost), Death Coil pokes, and Horn of Winter when out of melee range.
+
+### Cooldown-Aware Runic Power Reserve (Anti-Magic Shell & Defensives)
+Stop getting caught with `0 RP` right before a raid soak or PvP burst window:
+* **Smart PvE AMS Reserve (`SMART` default):** Includes a built-in WotLK magic-soak encounter list (including **Blood-Queen Lana'thel**, **Sindragosa**, **The Lich King**, **Professor Putricide**, **Halion**, **Anub'arak**, and more). Whenever **Anti-Magic Shell** is ready or within `<= 3s` of coming off cooldown, the engine banks `20 RP` (configurable) and immediately releases your full bar once AMS goes on cooldown. Also configurable to `BOSS`, `ALWAYS`, or `OFF`.
+* **Tank & PvP Reserves:** Banks RP whenever AMS, Icebound Fortitude, Rune Strike (Tank), Death Pact (PvP with living pet), or Mind Freeze (PvP without 2/2 Endless Winter) is available.
+* **Visual Bar Indicator:** Draws a color-coded tick mark and shaded reserve zone directly on the Runic Power bar (Green = PvE AMS, Gold = Tank, Crimson = PvP).
+
+### Automatic CLEU Multi-Target AoE Mode
+Watches your own `Pestilence`, `Blood Boil`, `Death and Decay`, `Howling Blast`, and `Heart Strike` combat log events. Hitting **3 or more unique targets** within 4.5 seconds automatically activates spec- and tank-appropriate AoE rotations (never triggers in PvP). You can also toggle AoE manually at any time with `/clcdk2 aoe`.
+
+### HUD Widgets, 12-Slot Trackers & Smart Alerts
+* **Docked 6-Rune Strip:** Toggleable 6-segment rune bar displayed in standard visual order (**Blood, Blood, Frost, Frost, Unholy, Unholy**) with live Death Rune recoloring and smooth per-frame recharge timers.
+* **12 Configurable Tracker Slots per Profile:** Five independent 12-slot profiles (`Unholy`, `Frost`, `Blood`, `Tanking`, `PvP`) with 46 tracker options across 7 categories, including **Smart Adaptive Slots** (`Auto Spec Tank CD`, `Auto Spec Tank Tool`, `Auto PvP CC`, `Auto PvP Survival`, `Auto PvP Burst`, and `PvP Trinket / Every Man`).
+* **Specialized Tracker Glows:**
+  * **Summon Gargoyle Snapshot Glow:** Pulses orange when off CD (`>= 60 RP`) with **Unholy Strength** (Fallen Crusader) and a Haste buff (Hyperspeed, Heroism/Bloodlust, Potion of Speed, or Berserking) active.
+  * **Mind Freeze & Strangulate Interrupt Glow:** Flashes urgent red whenever your target is casting an interruptible spell.
+  * **Engineering Gloves & Potions:** Automatically detects Engineering (`>= 400`) + Hyperspeed Accelerators on Slot 10, and tracks Potion of Speed / Indestructible Potion (with separate Tank potion choice and in-combat lockout awareness).
+* **Top Target Cast Bar + Target-of-Target Pill:** Auto-hides when idle, distinguishes normal, channeled, and uninterruptible casts, and displays who your target is casting at—flashing red **`>> YOU <<`** on target snaps like Defile, Polymorph, or Chaos Bolt.
+* **Heroism/Bloodlust-Adjusted TTD Badge:** Estimates target Time-To-Die using rolling regression (including the Lich King 10% fight-end floor) and automatically hides on training dummies, during immunities/air phases, or in PvP.
+* **Multi-Purpose Alert Banner:**
+  * **Missing Ghoul (`Master of Ghouls`):** Flashes red (`NO GHOUL - RAISE DEAD`) and elevates Raise Dead to Slot 1 when off cooldown; displays a steady countdown (`GHOUL DEAD - RAISE IN Xs`) when Raise Dead is on cooldown so your combat queue stays usable.
+  * **Presence Check:** Warns if no Presence is active or if Frost Presence is active in PvE DPS mode.
+  * **Horn of Winter Check:** Alerts when missing while respecting Shaman **Strength of Earth Totem**.
+
+---
+
+## How the Addon Works
+
+1. **Zero-GC State Capture (`Trackers.lua`):** Every `0.08s` (and immediately on target swaps, rune/pet changes, or spellcasts), the addon captures a unified combat snapshot—all 6 rune timers/types, Runic Power, player/pet/target auras (up to 100 slots for 25-man raids), active GCD, melee range, interruptible target casts, and cooldown-aware RP reserves—using reusable aura pools to avoid memory churn.
+2. **Mode & Context Resolution (`ModeDetect.lua` & `BossDetect.lua`):** Determines whether you are in `PVE`, `TANK`, or `PVP`, flags active raid encounters and AMS magic-soak fights, and updates rolling TTD health samples for `target` and `boss1`–`boss4`.
+3. **3-Step Predictive Simulation (`Rotation.lua` + `Rot_*.lua`):** Copies your live state into a lightweight simulation snapshot, routes to `engines[mode][spec]`, picks Priority Slot 1, applies that ability's exact rune spend, Death Rune conversion, RP delta, and Presence GCD, and repeats twice more to forecast Slots 2 and 3.
+4. **Smooth HUD Rendering (`UI.lua`):** Updates the 6-rune fill bars, glowing border pulses, and target cast bar smoothly every frame while keeping heavy logic throttled.
+
+---
+
+## Configuration & Slash Commands
+
+Open the 6-tab configuration window (`General`, `Unholy`, `Frost`, `Blood`, `Tanking`, `PvP`) via:
+* **Death Coil Minimap Button:** Left-click for Config | Right-click to Lock/Unlock HUD | Drag to reposition.
+* **Blizzard Menu:** `Esc -> Interface -> AddOns -> CLC DK2`
+* **Slash Commands:** `/clcdk2` or `/clcd2`
+
+| Command | Description |
+| :--- | :--- |
+| `/clcdk2 config [tab]` | Open the configuration window (optional tab: `general`, `unholy`, `frost`, `blood`, `tank`, `pvp`) |
+| `/clcdk2 mode <auto\|pve\|pvp\|tank>` | Set or inspect active combat mode |
+| `/clcdk2 ams <smart\|boss\|always\|off>` | Configure PvE Anti-Magic Shell RP reserve (no argument toggles `SMART` / `OFF`) |
+| `/clcdk2 aoe` | Toggle manual AoE mode on or off |
+| `/clcdk2 test` | Toggle HUD preview mode (click the Mode Pill in test mode to preview all layouts) |
+| `/clcdk2 lock` / `/clcdk2 unlock` | Lock (click-through, Mode Pill stays clickable) or unlock HUD dragging |
+| `/clcdk2 scale <0.5-2.0>` | Scale the HUD frame |
+| `/clcdk2 vis <always\|combat\|target>` | Set HUD visibility rule |
+| `/clcdk2 minimap` | Show or hide the Death Coil minimap button |
+| `/clcdk2 spec` | Print detected spec, talent points, presence, mode, and glyphs |
+| `/clcdk2 debug` | Print a live diagnostic snapshot of mode, resilience, RP reserve, TTD, and queue reasoning |
+| `/clcdk2 reset` | Reset HUD position and scale to default |
+
+---
+
+## Changelog
+
+### v1.0.0
+* Initial release of **CLC DK2** for World of Warcraft 3.3.5a (`30300`).
+* Full support for **Unholy**, **Frost**, and **Blood** across **PvE DPS**, **Tanking**, and **PvP** modes.
+* Added automatic mode detection (`ModeDetect.lua`), clickable HUD Mode Pill, docked 6-rune strip, cooldown-aware AMS/Tank/PvP Runic Power reserve, CLEU multi-target AoE detection, Gargoyle snapshot glow, Mind Freeze/Strangulate interrupt glows, Target Cast Bar + Target-of-Target alerts, Lust-normalized TTD badge, and 6-tab configuration UI.
