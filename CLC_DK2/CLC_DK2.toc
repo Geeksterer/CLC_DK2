@@ -1,0 +1,19 @@
+## Interface: 30300
+## Title: CLC DK2
+## Notes: Predictive 6-rune priority queue, 12-slot tracker, PvE/Tank/PvP modes for Death Knights (3.3.5a)
+## Author: Copper
+## Version: 1.0.0
+## SavedVariables: CLC_DK2DB
+
+Core.lua
+ModeDetect.lua
+BossDetect.lua
+UI.lua
+Trackers.lua
+Rotation.lua
+Rot_Unholy.lua
+Rot_Frost.lua
+Rot_Blood.lua
+Rot_Tank.lua
+Rot_PvP.lua
+Options.lua
