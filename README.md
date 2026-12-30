@@ -1,3 +1,5 @@
+### Download Addon: [https://github.com/Geeksterer/CLC_DK2](https://github.com/Geeksterer/CLC_DK2)
+
 # CLC DK2
 
 **Version:** 1.0.0  
@@ -9,35 +11,35 @@
 
 The addon stays completely dormant on all non-Death Knight characters.
 
-![CLC_MAGE Panel](https://i.imgur.com/Z1L5UGH.png)
+![CLC DK2](https://i.imgur.com/Z1L5UGH.png)
 
 ---
 
 ## Installation
 
 ### Option 1: Download from Releases (Recommended)
-1. Open the **Releases** section on the right side of this GitHub repository.
-2. Download the latest release `.zip` archive (for example, `CLC_DK2-v1.0.0.zip`).
+1. Open the **Releases** section on the right side of the GitHub repository.
+2. Download the latest release `.zip` archive (for example, `CLC_DK2_1-0-0.zip`).
 3. Extract the archive into your WoW AddOns folder:
    ```text
-   World of Warcraft\Interface\AddOns\
+   World of Warcraft/Interface/AddOns/
    ```
 4. Confirm that your folder structure looks like this (no extra nested folder):
    ```text
-   Interface\AddOns\CLC_DK2\CLC_DK2.toc
+   Interface/AddOns/CLC_DK2/CLC_DK2.toc
    ```
 5. Launch World of Warcraft (or type `/reload` if you are already in-game) and verify **CLC DK2** is enabled on the character select screen.
 
 ### Option 2: Download Using the Green `<> Code` Button
-1. On the main page of this GitHub repository, click the green **`<> Code`** button and select **Download ZIP**.
+1. On the main page of the GitHub repository, click the green **`<> Code`** button and select **Download ZIP**.
 2. Extract the downloaded `.zip` file.
-3. **Rename the extracted folder** from `CLC_DK2-main` (or `CLC_DK2-master`) to **`CLC_DK2`**.
+3. **Look inside the zip for the folder** `CLC_DK2`.
    > **Important:** WoW will not load the addon unless the folder name matches `CLC_DK2.toc` exactly.
-4. Move the renamed `CLC_DK2` folder into:
+4. Move the `CLC_DK2` folder into:
    ```text
-   World of Warcraft\Interface\AddOns\
+   World of Warcraft/Interface/AddOns/
    ```
-5. Confirm `Interface\AddOns\CLC_DK2\CLC_DK2.toc` exists directly inside the folder, then launch WoW.
+5. Confirm `Interface/AddOns/CLC_DK2/CLC_DK2.toc` exists directly inside the folder, then launch WoW.
 
 ---
 
@@ -51,13 +53,13 @@ The addon stays completely dormant on all non-Death Knight characters.
 ### Automatic 3-Mode Switching (`PvE` / `Tank` / `PvP`) + Clickable HUD Mode Pill
 When set to `AUTO`, **CLC DK2** resolves your active mode using a strict priority hierarchy so defensive PvP stance-dancing and PvE tank enchants never clash:
 1. **Arena or Battleground Instance** -> **`PVP`**
-2. **Resilience Rating `>= 250`** *(configurable `0–1200`)* -> **`PVP`** *(ignores minor PvE tank shoulder enchants)*
+2. **Resilience Rating `>= 250`** *(configurable `0-1200`)* -> **`PVP`** *(ignores minor PvE tank shoulder enchants)*
 3. **Open-World Hostile Player Target** *(optional, 10s combat grace; disabled inside dungeons/raids)* -> **`PVP`**
 4. **Frost Presence Active** *(checked only when not in PvP)* -> **`TANK`**
 5. **Fallback** -> **`PVE`**
 
-A compact **`PVE` / `PVP` / `TANK` Mode Pill** sits on the bottom-right of the HUD and stays clickable even while the frame is locked:
-* **Left-Click:** Cycles manual overrides (`AUTO` -> `PVP` -> `PVE` -> `TANK` -> `AUTO`). Manual overrides display a `*` prefix and gold border.
+A compact **PVE / PVP / TANK Mode Pill** sits on the bottom-right of the HUD and stays clickable even while the frame is locked:
+* **Left-Click:** Cycles manual overrides (`AUTO -> PVP -> PVE -> TANK -> AUTO`). Manual overrides display a `*` prefix and gold border.
 * **Right-Click:** Snaps immediately back to `AUTO`.
 
 ### Predictive 6-Rune Priority Engine
@@ -93,7 +95,7 @@ Watches your own `Pestilence`, `Blood Boil`, `Death and Decay`, `Howling Blast`,
   * **Summon Gargoyle Snapshot Glow:** Pulses orange when off CD (`>= 60 RP`) with **Unholy Strength** (Fallen Crusader) and a Haste buff (Hyperspeed, Heroism/Bloodlust, Potion of Speed, or Berserking) active.
   * **Mind Freeze & Strangulate Interrupt Glow:** Flashes urgent red whenever your target is casting an interruptible spell.
   * **Engineering Gloves & Potions:** Automatically detects Engineering (`>= 400`) + Hyperspeed Accelerators on Slot 10, and tracks Potion of Speed / Indestructible Potion (with separate Tank potion choice and in-combat lockout awareness).
-* **Top Target Cast Bar + Target-of-Target Pill:** Auto-hides when idle, distinguishes normal, channeled, and uninterruptible casts, and displays who your target is casting at—flashing red **`>> YOU <<`** on target snaps like Defile, Polymorph, or Chaos Bolt.
+* **Top Target Cast Bar + Target-of-Target Pill:** Auto-hides when idle, distinguishes normal, channeled, and uninterruptible casts, and displays who your target is casting at — flashing red **`>> YOU <<`** on target snaps like Defile, Polymorph, or Chaos Bolt.
 * **Heroism/Bloodlust-Adjusted TTD Badge:** Estimates target Time-To-Die using rolling regression (including the Lich King 10% fight-end floor) and automatically hides on training dummies, during immunities/air phases, or in PvP.
 * **Multi-Purpose Alert Banner:**
   * **Missing Ghoul (`Master of Ghouls`):** Flashes red (`NO GHOUL - RAISE DEAD`) and elevates Raise Dead to Slot 1 when off cooldown; displays a steady countdown (`GHOUL DEAD - RAISE IN Xs`) when Raise Dead is on cooldown so your combat queue stays usable.
@@ -104,8 +106,8 @@ Watches your own `Pestilence`, `Blood Boil`, `Death and Decay`, `Howling Blast`,
 
 ## How the Addon Works
 
-1. **Zero-GC State Capture (`Trackers.lua`):** Every `0.08s` (and immediately on target swaps, rune/pet changes, or spellcasts), the addon captures a unified combat snapshot—all 6 rune timers/types, Runic Power, player/pet/target auras (up to 100 slots for 25-man raids), active GCD, melee range, interruptible target casts, and cooldown-aware RP reserves—using reusable aura pools to avoid memory churn.
-2. **Mode & Context Resolution (`ModeDetect.lua` & `BossDetect.lua`):** Determines whether you are in `PVE`, `TANK`, or `PVP`, flags active raid encounters and AMS magic-soak fights, and updates rolling TTD health samples for `target` and `boss1`–`boss4`.
+1. **Zero-GC State Capture (`Trackers.lua`):** Every `0.08s` (and immediately on target swaps, rune/pet changes, or spellcasts), the addon captures a unified combat snapshot — all 6 rune timers/types, Runic Power, player/pet/target auras (up to 100 slots for 25-man raids), active GCD, melee range, interruptible target casts, and cooldown-aware RP reserves — using reusable aura pools to avoid memory churn.
+2. **Mode & Context Resolution (`ModeDetect.lua` & `BossDetect.lua`):** Determines whether you are in `PVE`, `TANK`, or `PVP`, flags active raid encounters and AMS magic-soak fights, and updates rolling TTD health samples for `target` and `boss1`-`boss4`.
 3. **3-Step Predictive Simulation (`Rotation.lua` + `Rot_*.lua`):** Copies your live state into a lightweight simulation snapshot, routes to `engines[mode][spec]`, picks Priority Slot 1, applies that ability's exact rune spend, Death Rune conversion, RP delta, and Presence GCD, and repeats twice more to forecast Slots 2 and 3.
 4. **Smooth HUD Rendering (`UI.lua`):** Updates the 6-rune fill bars, glowing border pulses, and target cast bar smoothly every frame while keeping heavy logic throttled.
 
@@ -141,3 +143,5 @@ Open the 6-tab configuration window (`General`, `Unholy`, `Frost`, `Blood`, `Tan
 * Initial release of **CLC DK2** for World of Warcraft 3.3.5a (`30300`).
 * Full support for **Unholy**, **Frost**, and **Blood** across **PvE DPS**, **Tanking**, and **PvP** modes.
 * Added automatic mode detection (`ModeDetect.lua`), clickable HUD Mode Pill, docked 6-rune strip, cooldown-aware AMS/Tank/PvP Runic Power reserve, CLEU multi-target AoE detection, Gargoyle snapshot glow, Mind Freeze/Strangulate interrupt glows, Target Cast Bar + Target-of-Target alerts, Lust-normalized TTD badge, and 6-tab configuration UI.
+
+### Download Addon: [https://github.com/Geeksterer/CLC_DK2](https://github.com/Geeksterer/CLC_DK2)
