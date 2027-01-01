@@ -2,7 +2,7 @@
 ## Title: CLC DK2
 ## Notes: Predictive 6-rune priority queue, 12-slot tracker, PvE/Tank/PvP modes for Death Knights (3.3.5a)
 ## Author: Copper
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: CLC_DK2DB
 
 Core.lua
