@@ -44,8 +44,12 @@ local GetSkillLineInfo = GetSkillLineInfo
 local InCombatLockdown = InCombatLockdown
 local tonumber = tonumber
 local pairs = pairs
+local ipairs = ipairs
 local strlower = string.lower
 local strfind = string.find
+local strmatch = string.match
+
+local QUESTION_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 -- Localized 3.3.5a Death Knight spell names & icons cached once via GetSpellInfo
 local function SpellMeta(spellID, fallbackName)
@@ -53,7 +57,7 @@ local function SpellMeta(spellID, fallbackName)
     return {
         id = spellID,
         name = (name and name ~= "") and name or (fallbackName or ""),
-        icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+        icon = icon or QUESTION_ICON,
     }
 end
 
@@ -64,30 +68,62 @@ local S = {
     EBON_PLAGUE         = SpellMeta(51735, "Ebon Plague"),
     CRYPT_FEVER         = SpellMeta(50510, "Crypt Fever"),
     CHAINS_OF_ICE       = SpellMeta(45524, "Chains of Ice"),
-    PLAGUE_STRIKE       = SpellMeta(45462, "Plague Strike"),
-    ICY_TOUCH           = SpellMeta(45477, "Icy Touch"),
-    DEATH_COIL          = SpellMeta(47541, "Death Coil"),
+    UNHOLY_BLIGHT       = SpellMeta(50536, "Unholy Blight"),
+    DESECRATION         = SpellMeta(55741, "Desecration"),
+    RAZORICE            = SpellMeta(51714, "Frost Vulnerability"),
+    MARK_OF_BLOOD       = SpellMeta(49005, "Mark of Blood"),
 
-    -- Self Buffs & Procs
+    -- Rotational Strikes & Rune Abilities
+    ICY_TOUCH           = SpellMeta(45477, "Icy Touch"),
+    PLAGUE_STRIKE       = SpellMeta(45462, "Plague Strike"),
+    PESTILENCE          = SpellMeta(50842, "Pestilence"),
+    BLOOD_STRIKE        = SpellMeta(45902, "Blood Strike"),
+    HEART_STRIKE        = SpellMeta(55050, "Heart Strike"),
+    BLOOD_BOIL          = SpellMeta(48721, "Blood Boil"),
+    SCOURGE_STRIKE      = SpellMeta(55090, "Scourge Strike"),
+    OBLITERATE          = SpellMeta(49020, "Obliterate"),
+    DEATH_STRIKE        = SpellMeta(49998, "Death Strike"),
+    DEATH_COIL          = SpellMeta(47541, "Death Coil"),
+    FROST_STRIKE        = SpellMeta(49143, "Frost Strike"),
+    HOWLING_BLAST       = SpellMeta(49184, "Howling Blast"),
+    DEATH_AND_DECAY     = SpellMeta(43265, "Death and Decay"),
+    CORPSE_EXPLOSION    = SpellMeta(49158, "Corpse Explosion"),
+
+    -- Self Buffs, Runeforges, Presences & Procs
     DESOLATION          = SpellMeta(66803, "Desolation"),
     KILLING_MACHINE     = SpellMeta(51124, "Killing Machine"),
     FREEZING_FOG        = SpellMeta(59052, "Freezing Fog"),      -- Rime proc buff
     RIME                = SpellMeta(59057, "Rime"),
     UNHOLY_STRENGTH     = SpellMeta(53365, "Unholy Strength"),   -- Rune of the Fallen Crusader
+    CINDERGLACIER       = SpellMeta(53386, "Cinderglacier"),     -- Rune of Cinderglacier
+    SCENT_OF_BLOOD      = SpellMeta(50422, "Scent of Blood"),
+    ABOMINATIONS_MIGHT  = SpellMeta(53138, "Abomination's Might"),
+    IMPROVED_ICY_TALONS = SpellMeta(55610, "Improved Icy Talons"),
+    ICY_TALONS          = SpellMeta(50887, "Icy Talons"),
+    T10_ADVANTAGE       = SpellMeta(70657, "Advantage"),         -- T10 DPS 4pc
+    T10_BLOOD_ARMOR     = SpellMeta(70654, "Blood Armor"),       -- T10 Tank 4pc
     BLADE_BARRIER       = SpellMeta(64859, "Blade Barrier"),
     BONE_SHIELD         = SpellMeta(49222, "Bone Shield"),
     HORN_OF_WINTER      = SpellMeta(57330, "Horn of Winter"),
     STRENGTH_OF_EARTH   = SpellMeta(58643, "Strength of Earth"), -- Shaman totem equivalent
     GHOUL_FRENZY        = SpellMeta(63560, "Ghoul Frenzy"),
+    PATH_OF_FROST       = SpellMeta(3714,  "Path of Frost"),
+    BLOOD_PRESENCE      = SpellMeta(48266, "Blood Presence"),
+    FROST_PRESENCE      = SpellMeta(48263, "Frost Presence"),
+    UNHOLY_PRESENCE     = SpellMeta(48265, "Unholy Presence"),
 
-    -- Interrupts, Control & Tank Utility
+    -- Interrupts, Control, Pet & Tank Utility
     MIND_FREEZE         = SpellMeta(47528, "Mind Freeze"),
     STRANGULATE         = SpellMeta(47476, "Strangulate"),
     DEATH_GRIP          = SpellMeta(49576, "Death Grip"),
     DARK_COMMAND        = SpellMeta(56222, "Dark Command"),
     RUNE_STRIKE         = SpellMeta(56815, "Rune Strike"),
     GNAW                = SpellMeta(47481, "Gnaw"),
+    GHOUL_LEAP          = SpellMeta(47482, "Leap"),
+    GHOUL_HUDDLE        = SpellMeta(47484, "Huddle"),
     HUNGERING_COLD      = SpellMeta(49203, "Hungering Cold"),
+    RAISE_ALLY          = SpellMeta(61999, "Raise Ally"),
+    DEATH_GATE          = SpellMeta(50977, "Death Gate"),
 
     -- Major Cooldowns & Defensives
     GARGOYLE            = SpellMeta(49206, "Summon Gargoyle"),
@@ -127,6 +163,57 @@ local S = {
     PVP_TRINKET_ICON    = SpellMeta(42292, "PvP Trinket"),
 }
 ns.Spells = S
+
+-- Data-driven table for standard DK spellbook abilities, procs, pet CDs, and utility.
+-- Modes:
+--   "USABLE_CD"   : Shows CD if >1.6s, otherwise lit when IsUsableSpell (runes/RP ready)
+--   "CD"          : Shows CD if >1.6s, otherwise lit (ready)
+--   "BUFF"        : Tracks player buff (active timer + stacks; optional flash = "PROC")
+--   "DEBUFF_MINE" : Tracks player's debuff on current target
+--   "DEBUFF_ANY"  : Tracks any player's debuff on current target
+--   "PET_CD"      : Tracks pet action bar spell cooldown (requires living pet)
+local SPELL_TRACKERS = {
+    -- Rotational Strikes & Rune Abilities
+    BLOOD_BOIL       = { meta = S.BLOOD_BOIL,       mode = "USABLE_CD" },
+    BLOOD_STRIKE     = { meta = S.BLOOD_STRIKE,     mode = "USABLE_CD" },
+    CORPSE_EXPLOSION = { meta = S.CORPSE_EXPLOSION, mode = "CD",        talent = true },
+    DEATH_COIL       = { meta = S.DEATH_COIL,       mode = "USABLE_CD" },
+    DEATH_STRIKE     = { meta = S.DEATH_STRIKE,     mode = "USABLE_CD" },
+    FROST_STRIKE     = { meta = S.FROST_STRIKE,     mode = "USABLE_CD", talent = true },
+    HEART_STRIKE     = { meta = S.HEART_STRIKE,     mode = "USABLE_CD", talent = true },
+    ICY_TOUCH        = { meta = S.ICY_TOUCH,        mode = "USABLE_CD" },
+    OBLITERATE       = { meta = S.OBLITERATE,       mode = "USABLE_CD" },
+    PESTILENCE       = { meta = S.PESTILENCE,       mode = "USABLE_CD" },
+    PLAGUE_STRIKE    = { meta = S.PLAGUE_STRIKE,    mode = "USABLE_CD" },
+    SCOURGE_STRIKE   = { meta = S.SCOURGE_STRIKE,   mode = "USABLE_CD", talent = true },
+
+    -- Utility & Raid Cooldowns
+    DEATH_GATE       = { meta = S.DEATH_GATE,       mode = "CD" },
+    PATH_OF_FROST    = { meta = S.PATH_OF_FROST,    mode = "BUFF" },
+    RAISE_ALLY       = { meta = S.RAISE_ALLY,       mode = "CD" },
+    RAISE_DEAD_CD    = { meta = S.RAISE_DEAD,       mode = "CD" },
+    BLOOD_PRESENCE   = { meta = S.BLOOD_PRESENCE,   mode = "BUFF" },
+    FROST_PRESENCE   = { meta = S.FROST_PRESENCE,   mode = "BUFF" },
+    UNHOLY_PRESENCE  = { meta = S.UNHOLY_PRESENCE,  mode = "BUFF" },
+
+    -- Ghoul Pet Abilities
+    GHOUL_LEAP       = { meta = S.GHOUL_LEAP,       mode = "PET_CD" },
+    GHOUL_HUDDLE     = { meta = S.GHOUL_HUDDLE,     mode = "PET_CD" },
+
+    -- Additional Debuffs
+    DESECRATION      = { meta = S.DESECRATION,      mode = "DEBUFF_ANY" },
+    RAZORICE         = { meta = S.RAZORICE,         mode = "DEBUFF_MINE" },
+    UNHOLY_BLIGHT    = { meta = S.UNHOLY_BLIGHT,    mode = "DEBUFF_MINE" },
+
+    -- Runeforge, Talent & Tier Set Procs
+    ABOMINATIONS_MIGHT  = { meta = S.ABOMINATIONS_MIGHT,  mode = "BUFF" },
+    CINDERGLACIER       = { meta = S.CINDERGLACIER,       mode = "BUFF", flash = "PROC" },
+    ICY_TALONS          = { meta = S.ICY_TALONS,          mode = "BUFF" },
+    IMPROVED_ICY_TALONS = { meta = S.IMPROVED_ICY_TALONS, mode = "BUFF" },
+    SCENT_OF_BLOOD      = { meta = S.SCENT_OF_BLOOD,      mode = "BUFF", flash = "PROC" },
+    T10_ADVANTAGE       = { meta = S.T10_ADVANTAGE,       mode = "BUFF", flash = "PROC" },
+    T10_BLOOD_ARMOR     = { meta = S.T10_BLOOD_ARMOR,     mode = "BUFF", flash = "DEFENSE" },
+}
 
 -- Localized talent names for passive talent detection
 local TALENT_MASTER_OF_GHOULS = GetSpellInfo(52143) or "Master of Ghouls"
@@ -371,7 +458,7 @@ function Trackers:GetSpellCD(spellName)
     return rem, start, duration
 end
 
--- Query pet action cooldown by localized spell name (used for Ghoul Gnaw)
+-- Query pet action cooldown by localized spell name (Ghoul Gnaw / Leap / Huddle)
 function Trackers:GetPetSpellCD(spellName)
     if not spellName or spellName == "" or not UnitExists("pet") or UnitIsDead("pet") then
         return 0, 0, 0, false
@@ -709,6 +796,151 @@ local function EvalBuffAndCD(self, spellMeta, buffMeta, activeFlash, readyFlash)
     return spellMeta.icon, 0, 0, true, readyFlash, 0, 0
 end
 
+-- Helper: generic data-driven DK spell evaluator
+local function EvalGenericSpell(self, entry)
+    local meta = entry.meta
+    if not meta then return nil end
+
+    if entry.talent and not ns:PlayerKnowsSpell(meta.id) then
+        return nil
+    end
+
+    local st = ns.state
+    local m = entry.mode
+
+    if m == "BUFF" then
+        local b = st.playerBuffs[meta.id] or st.playerBuffs[meta.name]
+        if b then
+            local cdStart = (b.hasTimer and b.duration > 0) and (b.expirationTime - b.duration) or 0
+            local cdDur = (b.hasTimer and b.duration > 0) and b.duration or 0
+            return b.icon or meta.icon, b.hasTimer and b.remaining or 0, b.count, true, entry.flash, cdStart, cdDur
+        end
+        return meta.icon, 0, 0, false, nil, 0, 0
+
+    elseif m == "DEBUFF_MINE" then
+        local d = st.myDebuffs[meta.id] or st.myDebuffs[meta.name]
+        if d then
+            local cdStart = (d.hasTimer and d.duration > 0) and (d.expirationTime - d.duration) or 0
+            local cdDur = (d.hasTimer and d.duration > 0) and d.duration or 0
+            return d.icon or meta.icon, d.hasTimer and d.remaining or 0, d.count, true, entry.flash, cdStart, cdDur
+        end
+        return meta.icon, 0, 0, false, nil, 0, 0
+
+    elseif m == "DEBUFF_ANY" then
+        local d = st.myDebuffs[meta.id] or st.myDebuffs[meta.name]
+            or st.anyDebuffs[meta.id] or st.anyDebuffs[meta.name]
+        if d then
+            local cdStart = (d.hasTimer and d.duration > 0) and (d.expirationTime - d.duration) or 0
+            local cdDur = (d.hasTimer and d.duration > 0) and d.duration or 0
+            return d.icon or meta.icon, d.hasTimer and d.remaining or 0, d.count, true, entry.flash, cdStart, cdDur
+        end
+        return meta.icon, 0, 0, false, nil, 0, 0
+
+    elseif m == "PET_CD" then
+        if not st.hasLivingPet then
+            return meta.icon, 0, 0, false, nil, 0, 0
+        end
+        local cdRem, cdStart, cdDur, found = self:GetPetSpellCD(meta.name)
+        if not found then
+            return meta.icon, 0, 0, false, nil, 0, 0
+        end
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return meta.icon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        return meta.icon, 0, 0, true, nil, 0, 0
+
+    elseif m == "USABLE_CD" then
+        local cdRem, cdStart, cdDur = self:GetSpellCD(meta.name)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return meta.icon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        local usable = IsUsableSpell and IsUsableSpell(meta.name)
+        return meta.icon, 0, 0, (usable and true or false), nil, 0, 0
+
+    else -- "CD"
+        local cdRem, cdStart, cdDur = self:GetSpellCD(meta.name)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return meta.icon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        return meta.icon, 0, 0, true, nil, 0, 0
+    end
+end
+
+-- Dynamic user-defined Custom Spell ID evaluator ("CUSTOM_<spellID>")
+function Trackers:EvaluateCustomTracker(spellID)
+    local cfg = ns.db and ns.db.customTrackers and ns.db.customTrackers[spellID]
+    if not cfg then
+        return nil
+    end
+
+    local spellName, _, spellIcon = GetSpellInfo(spellID)
+    spellName = (spellName and spellName ~= "") and spellName or (cfg.name or "")
+    spellIcon = spellIcon or QUESTION_ICON
+
+    local st = ns.state
+    local mode = cfg.mode or "AUTO"
+
+    if mode == "BUFF" then
+        local b = st.playerBuffs[spellID] or (spellName ~= "" and st.playerBuffs[spellName])
+        if b then
+            local cdStart = (b.hasTimer and b.duration > 0) and (b.expirationTime - b.duration) or 0
+            local cdDur = (b.hasTimer and b.duration > 0) and b.duration or 0
+            return b.icon or spellIcon, b.hasTimer and b.remaining or 0, b.count, true, "PROC", cdStart, cdDur
+        end
+        return spellIcon, 0, 0, false, nil, 0, 0
+
+    elseif mode == "DEBUFF_MINE" then
+        local d = st.myDebuffs[spellID] or (spellName ~= "" and st.myDebuffs[spellName])
+        if d then
+            local cdStart = (d.hasTimer and d.duration > 0) and (d.expirationTime - d.duration) or 0
+            local cdDur = (d.hasTimer and d.duration > 0) and d.duration or 0
+            return d.icon or spellIcon, d.hasTimer and d.remaining or 0, d.count, true, nil, cdStart, cdDur
+        end
+        return spellIcon, 0, 0, false, nil, 0, 0
+
+    elseif mode == "DEBUFF_ANY" then
+        local d = st.myDebuffs[spellID] or (spellName ~= "" and st.myDebuffs[spellName])
+            or st.anyDebuffs[spellID] or (spellName ~= "" and st.anyDebuffs[spellName])
+        if d then
+            local cdStart = (d.hasTimer and d.duration > 0) and (d.expirationTime - d.duration) or 0
+            local cdDur = (d.hasTimer and d.duration > 0) and d.duration or 0
+            return d.icon or spellIcon, d.hasTimer and d.remaining or 0, d.count, true, nil, cdStart, cdDur
+        end
+        return spellIcon, 0, 0, false, nil, 0, 0
+
+    elseif mode == "CD" then
+        local cdRem, cdStart, cdDur = self:GetSpellCD(spellName)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return spellIcon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        return spellIcon, 0, 0, true, nil, 0, 0
+
+    else -- "AUTO" (Buff -> My Debuff -> Cooldown -> Known-spell Ready vs Proc Dimmed)
+        local b = st.playerBuffs[spellID] or (spellName ~= "" and st.playerBuffs[spellName])
+        if b then
+            local cdStart = (b.hasTimer and b.duration > 0) and (b.expirationTime - b.duration) or 0
+            local cdDur = (b.hasTimer and b.duration > 0) and b.duration or 0
+            return b.icon or spellIcon, b.hasTimer and b.remaining or 0, b.count, true, "PROC", cdStart, cdDur
+        end
+
+        local d = st.myDebuffs[spellID] or (spellName ~= "" and st.myDebuffs[spellName])
+        if d then
+            local cdStart = (d.hasTimer and d.duration > 0) and (d.expirationTime - d.duration) or 0
+            local cdDur = (d.hasTimer and d.duration > 0) and d.duration or 0
+            return d.icon or spellIcon, d.hasTimer and d.remaining or 0, d.count, true, nil, cdStart, cdDur
+        end
+
+        local cdRem, cdStart, cdDur = self:GetSpellCD(spellName)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return spellIcon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+
+        -- Active castable spell in spellbook shows lit when off CD; trinket/sigil proc buffs stay dimmed until active
+        local isCastable = ns:PlayerKnowsSpell(spellID)
+        return spellIcon, 0, 0, isCastable, nil, 0, 0
+    end
+end
+
 -- Helper: resolve smart adaptive tracker keys before evaluation
 local function ResolveSmartKey(self, key)
     local spec = ns.spec or "UNHOLY"
@@ -782,6 +1014,12 @@ function Trackers:EvaluateTracker(rawKey)
         return nil
     end
 
+    -- Dynamic Custom Spell ID check ("CUSTOM_<spellID>")
+    local customID = strmatch(rawKey, "^CUSTOM_(%d+)$")
+    if customID then
+        return self:EvaluateCustomTracker(tonumber(customID))
+    end
+
     local key = ResolveSmartKey(self, rawKey)
     local st = ns.state
     local mode = ns.mode or "PVE"
@@ -824,7 +1062,33 @@ function Trackers:EvaluateTracker(rawKey)
         end
         return S.CHAINS_OF_ICE.icon, 0, 0, false, nil, 0, 0
 
-    -- === SELF BUFFS & PROCS ===
+    elseif key == "MARK_OF_BLOOD" then
+        if not ns:PlayerKnowsSpell(49005) then return nil end
+        local d = st.myDebuffs[S.MARK_OF_BLOOD.name] or st.anyDebuffs[S.MARK_OF_BLOOD.name]
+        if d then
+            local cdStart = (d.hasTimer and d.duration > 0) and (d.expirationTime - d.duration) or 0
+            local cdDur = (d.hasTimer and d.duration > 0) and d.duration or 0
+            return S.MARK_OF_BLOOD.icon, d.hasTimer and d.remaining or 0, 0, true, "DEFENSE", cdStart, cdDur
+        end
+        local cdRem, cdStart, cdDur = self:GetSpellCD(S.MARK_OF_BLOOD.name)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return S.MARK_OF_BLOOD.icon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        return S.MARK_OF_BLOOD.icon, 0, 0, true, nil, 0, 0
+
+    -- === SELF BUFFS, PRESENCES & PROCS ===
+
+    elseif key == "ACTIVE_PRESENCE" then
+        local pres = ns.presence or "NONE"
+        if pres == "FROST" then
+            local flash = (mode == "PVE") and "URGENT" or nil
+            return S.FROST_PRESENCE.icon, 0, 0, true, flash, 0, 0
+        elseif pres == "UNHOLY" then
+            return S.UNHOLY_PRESENCE.icon, 0, 0, true, nil, 0, 0
+        elseif pres == "BLOOD" then
+            return S.BLOOD_PRESENCE.icon, 0, 0, true, nil, 0, 0
+        end
+        return S.BLOOD_PRESENCE.icon, 0, 0, false, "URGENT", 0, 0
 
     elseif key == "DESOLATION" then
         if not self.hasDesolation then return nil end
@@ -912,6 +1176,30 @@ function Trackers:EvaluateTracker(rawKey)
             return S.RAISE_DEAD.icon, cdRem, 0, false, nil, cdStart, cdDur
         end
         return S.RAISE_DEAD.icon, 0, 0, false, st.needsPet and "URGENT" or nil, 0, 0
+
+    -- === SPECIALIZED ROTATIONAL COOLDOWNS ===
+
+    elseif key == "DEATH_AND_DECAY" then
+        local cdRem, cdStart, cdDur = self:GetSpellCD(S.DEATH_AND_DECAY.name)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return S.DEATH_AND_DECAY.icon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        local flash = (st.inCombat and st.aoeMode) and "READY" or nil
+        return S.DEATH_AND_DECAY.icon, 0, 0, true, flash, 0, 0
+
+    elseif key == "HOWLING_BLAST" then
+        if not ns:PlayerKnowsSpell(49184) then return nil end
+        local rime = st.playerBuffs[59052] or st.playerBuffs[S.FREEZING_FOG.name]
+        if rime then
+            return S.HOWLING_BLAST.icon, rime.remaining, 0, true, "PROC", rime.expirationTime - rime.duration, rime.duration
+        end
+        local cdRem, cdStart, cdDur = self:GetSpellCD(S.HOWLING_BLAST.name)
+        if cdDur and cdDur > 1.6 and cdRem > 0.1 then
+            return S.HOWLING_BLAST.icon, cdRem, 0, false, nil, cdStart, cdDur
+        end
+        local usable = IsUsableSpell and IsUsableSpell(S.HOWLING_BLAST.name)
+        local flash = (st.inCombat and st.aoeMode and usable) and "READY" or nil
+        return S.HOWLING_BLAST.icon, 0, 0, (usable and true or false), flash, 0, 0
 
     -- === INTERRUPTS, CONTROL & TANK UTILITY ===
 
@@ -1163,7 +1451,7 @@ function Trackers:EvaluateTracker(rawKey)
 
     elseif key == "TRINKET_1" or key == "TRINKET_2" then
         local slotID = (key == "TRINKET_1") and 13 or 14
-        local icon = GetInventoryItemTexture("player", slotID) or "Interface\\Icons\\INV_Misc_QuestionMark"
+        local icon = GetInventoryItemTexture("player", slotID) or QUESTION_ICON
         local start, duration, enabled = GetInventoryItemCooldown("player", slotID)
         if enabled == 0 then
             return icon, 0, 0, false, nil, 0, 0
@@ -1189,6 +1477,12 @@ function Trackers:EvaluateTracker(rawKey)
         return PLAYER_RACIAL.icon, 0, 0, true, nil, 0, 0
     end
 
+    -- Data-driven fallback for the full 3.3.5a Death Knight spellbook
+    local generic = SPELL_TRACKERS[key]
+    if generic then
+        return EvalGenericSpell(self, generic)
+    end
+
     return nil
 end
 
@@ -1204,7 +1498,8 @@ function Trackers:Update()
     local slots = ns.db.trackers and ns.db.trackers[profileKey]
     if not slots then return end
 
-    for i = 1, 12 do
+    local numSlots = ns.NUM_TRACKER_SLOTS or 16
+    for i = 1, numSlots do
         local key = slots[i]
         if key and key ~= "NONE" then
             local icon, rem, stacks, isActive, flash, cdStart, cdDur = self:EvaluateTracker(key)
