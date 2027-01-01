@@ -5,8 +5,10 @@ local _, playerClass = UnitClass("player")
 ns.isDK = (playerClass == "DEATHKNIGHT")
 ns.addonName = addonName
 ns.longName = "CLC DK2"
-ns.version = GetAddOnMetadata(addonName, "Version") or "1.0.0"
+ns.version = GetAddOnMetadata(addonName, "Version") or "1.1.0"
 ns.supportsTankRole = true
+ns.NUM_TRACKER_SLOTS = 16 -- 8 Left (Slots 1-8) | 8 Right (Slots 9-16)
+ns.DB_VERSION = 2
 
 ns.spec = "UNHOLY"
 ns.specSource = "INIT"
@@ -22,6 +24,7 @@ ns.glyphs = {}
 local tonumber = tonumber
 local tostring = tostring
 local pairs = pairs
+local ipairs = ipairs
 local type = type
 local strsplit = strsplit
 local strtrim = strtrim
@@ -56,6 +59,8 @@ local GLYPH_IDS = {
     [58613] = "darkCommand",      -- Glyph of Dark Command
     [58686] = "ghoul",            -- Glyph of the Ghoul
 }
+
+local TRACKER_PROFILES = { "UNHOLY", "FROST", "BLOOD", "TANK", "PVP" }
 
 -- 3.3.5a safe icon helper using GetSpellInfo
 function ns:GetSpellIcon(spellID)
@@ -109,7 +114,7 @@ function ns:IsTankRole()
     return (self:GetActivePresence() == "FROST")
 end
 
--- Resolve active 12-slot tracker profile key based on Mode + Spec
+-- Resolve active 16-slot tracker profile key based on Mode + Spec
 function ns:GetActiveTrackerProfile()
     if ns.mode == "PVP" then
         return "PVP"
@@ -119,8 +124,9 @@ function ns:GetActiveTrackerProfile()
     return ns.spec or "UNHOLY"
 end
 
--- Default SavedVariables schema
+-- Default SavedVariables schema (v1.1.0: 16 tracker slots + customTrackers)
 ns.defaults = {
+    dbVersion = 2,
     locked = false,
     scale = 1.0,
     visibility = "ALWAYS", -- "ALWAYS", "COMBAT", "TARGET"
@@ -178,27 +184,31 @@ ns.defaults = {
     pvpBoneShieldPriority = true,    -- Prioritize Bone Shield uptime when off CD
     pvpLichborneHealHP = 85,         -- Highlight self-heal Death Coil while Lichborne is active
 
-    -- 12 configurable tracker slots per profile (Slots 1-6 Left / Slots 7-12 Right)
+    -- User-added custom Spell ID trackers:
+    -- [spellID] = { id = spellID, category = "BUFFS", mode = "AUTO", name = "Spell Name" }
+    customTrackers = {},
+
+    -- 16 configurable tracker slots per profile (Slots 1-8 Left 4x2 / Slots 9-16 Right 4x2)
     trackers = {
         UNHOLY = {
-            "FROST_FEVER", "BLOOD_PLAGUE", "DESOLATION", "BONE_SHIELD", "MIND_FREEZE", "NONE",
-            "GARGOYLE", "UNHOLY_STRENGTH", "AMS", "HORN_OF_WINTER", "ENG_GLOVES", "POTION",
+            "FROST_FEVER", "BLOOD_PLAGUE", "DESOLATION", "BONE_SHIELD", "DEATH_AND_DECAY", "MIND_FREEZE", "NONE", "NONE",
+            "GARGOYLE", "UNHOLY_STRENGTH", "AMS", "HORN_OF_WINTER", "ARMY_OF_THE_DEAD", "ERW", "ENG_GLOVES", "POTION",
         },
         FROST = {
-            "FROST_FEVER", "BLOOD_PLAGUE", "KILLING_MACHINE", "RIME", "MIND_FREEZE", "NONE",
-            "UNBREAKABLE_ARMOR", "BLOOD_TAP", "AMS", "HORN_OF_WINTER", "ENG_GLOVES", "POTION",
+            "FROST_FEVER", "BLOOD_PLAGUE", "KILLING_MACHINE", "RIME", "HOWLING_BLAST", "MIND_FREEZE", "NONE", "NONE",
+            "UNBREAKABLE_ARMOR", "BLOOD_TAP", "AMS", "HORN_OF_WINTER", "ARMY_OF_THE_DEAD", "ERW", "ENG_GLOVES", "POTION",
         },
         BLOOD = {
-            "FROST_FEVER", "BLOOD_PLAGUE", "HYSTERIA", "DANCING_RUNE_WEAPON", "MIND_FREEZE", "NONE",
-            "UNHOLY_STRENGTH", "ERW", "AMS", "HORN_OF_WINTER", "ENG_GLOVES", "POTION",
+            "FROST_FEVER", "BLOOD_PLAGUE", "HYSTERIA", "DANCING_RUNE_WEAPON", "DEATH_AND_DECAY", "MIND_FREEZE", "NONE", "NONE",
+            "UNHOLY_STRENGTH", "ERW", "AMS", "HORN_OF_WINTER", "ARMY_OF_THE_DEAD", "TRINKET_1", "ENG_GLOVES", "POTION",
         },
         TANK = {
-            "FROST_FEVER", "BLOOD_PLAGUE", "BLADE_BARRIER", "RUNE_STRIKE", "DARK_COMMAND", "MIND_FREEZE",
-            "SPEC_TANK_CD", "SPEC_TANK_UTILITY", "IBF", "AMS", "DEATH_PACT", "TRINKET_1",
+            "FROST_FEVER", "BLOOD_PLAGUE", "BLADE_BARRIER", "RUNE_STRIKE", "DARK_COMMAND", "MIND_FREEZE", "DEATH_AND_DECAY", "DEATH_GRIP",
+            "SPEC_TANK_CD", "SPEC_TANK_UTILITY", "IBF", "AMS", "DEATH_PACT", "ARMY_OF_THE_DEAD", "TRINKET_1", "POTION",
         },
         PVP = {
-            "FROST_FEVER", "BLOOD_PLAGUE", "MIND_FREEZE", "STRANGULATE", "DEATH_GRIP", "PVP_CC",
-            "BONE_SHIELD", "AMS", "IBF", "PVP_SURVIVAL", "PVP_BURST", "PVP_TRINKET",
+            "FROST_FEVER", "BLOOD_PLAGUE", "MIND_FREEZE", "STRANGULATE", "DEATH_GRIP", "PVP_CC", "CHAINS_OF_ICE", "CORPSE_EXPLOSION",
+            "BONE_SHIELD", "AMS", "IBF", "PVP_SURVIVAL", "PVP_BURST", "PVP_TRINKET", "DEATH_PACT", "ERW",
         },
     },
 }
@@ -215,6 +225,84 @@ local function MergeDefaults(target, defaults)
         end
     end
     return target
+end
+
+-- Migrate v1.0.0 12-slot tracker profiles cleanly to v1.1.0 16-slot layout:
+-- Preserves old Left Grid (1-6 -> 1-6) and old Right Grid (7-12 -> 9-14), leaving 7,8,15,16 as NONE
+local function MigrateSavedVariables(db)
+    if type(db) ~= "table" then return end
+    local ver = tonumber(db.dbVersion) or 1
+    if ver < 2 then
+        if type(db.trackers) == "table" then
+            for _, profKey in ipairs(TRACKER_PROFILES) do
+                local old = db.trackers[profKey]
+                if type(old) == "table" and old[13] == nil and old[14] == nil and old[15] == nil and old[16] == nil then
+                    local migrated = {
+                        old[1] or "NONE", old[2] or "NONE", old[3] or "NONE", old[4] or "NONE",
+                        old[5] or "NONE", old[6] or "NONE", "NONE", "NONE",
+                        old[7] or "NONE", old[8] or "NONE", old[9] or "NONE", old[10] or "NONE",
+                        old[11] or "NONE", old[12] or "NONE", "NONE", "NONE",
+                    }
+                    db.trackers[profKey] = migrated
+                end
+            end
+        end
+        db.dbVersion = 2
+    end
+end
+
+-- Custom Spell ID Tracker Management Helpers (used by Options.lua & Trackers.lua)
+function ns:AddCustomTracker(spellID, category, trackMode)
+    spellID = tonumber(spellID)
+    if not spellID or spellID <= 0 then
+        return false, "Invalid Spell ID."
+    end
+    local spellName = GetSpellInfo(spellID)
+    if not spellName or spellName == "" then
+        return false, "Spell ID " .. spellID .. " was not found in the 3.3.5a client."
+    end
+
+    if not ns.db.customTrackers then
+        ns.db.customTrackers = {}
+    end
+
+    local cat = category or "BUFFS"
+    local mode = trackMode or "AUTO"
+    ns.db.customTrackers[spellID] = {
+        id = spellID,
+        name = spellName,
+        category = cat,
+        mode = mode,
+    }
+    return true, spellName
+end
+
+function ns:RemoveCustomTracker(spellID)
+    spellID = tonumber(spellID)
+    if not spellID or not ns.db or not ns.db.customTrackers then
+        return false
+    end
+    if not ns.db.customTrackers[spellID] then
+        return false
+    end
+
+    ns.db.customTrackers[spellID] = nil
+
+    -- Cleanly clear any profile slots currently referencing this custom spell ID
+    local customKey = "CUSTOM_" .. spellID
+    if type(ns.db.trackers) == "table" then
+        for _, profKey in ipairs(TRACKER_PROFILES) do
+            local slots = ns.db.trackers[profKey]
+            if type(slots) == "table" then
+                for i = 1, ns.NUM_TRACKER_SLOTS do
+                    if slots[i] == customKey then
+                        slots[i] = "NONE"
+                    end
+                end
+            end
+        end
+    end
+    return true
 end
 
 -- Always output to General chat tab (ChatFrame1) with fallback to DEFAULT_CHAT_FRAME
@@ -234,7 +322,11 @@ function ns:AnnounceLoaded()
 end
 
 function ns:InitDB()
+    if type(CLC_DK2DB) == "table" then
+        MigrateSavedVariables(CLC_DK2DB)
+    end
     CLC_DK2DB = MergeDefaults(CLC_DK2DB, ns.defaults)
+    CLC_DK2DB.dbVersion = ns.DB_VERSION
     ns.db = CLC_DK2DB
 end
 
@@ -368,11 +460,12 @@ SlashCmdList["CLCDK2"] = function(input)
                 tank = "TANK",
                 tanking = "TANK",
                 pvp = "PVP",
+                custom = "CUSTOM",
+                spells = "CUSTOM",
+                ids = "CUSTOM",
             }
             local targetTab = arg and tabMap[strlower(arg)] or nil
             ns.Options:Show(targetTab)
-        else
-            ns:Print("Options panel is not loaded yet (Phase 5).")
         end
 
     elseif cmd == "mode" then
@@ -396,7 +489,6 @@ SlashCmdList["CLCDK2"] = function(input)
             if ns.Options and ns.Options.RefreshActiveTab then ns.Options:RefreshActiveTab() end
             ns:Print("PvE AMS Runic Power reserve mode set to: |cffffffff" .. m .. "|r (" .. (ns.db.amsReserveRP or 20) .. " RP).")
         elseif m == "" then
-            -- Quick toggle between SMART and OFF if no argument given
             ns.db.amsReserveMode = (ns.db.amsReserveMode == "OFF") and "SMART" or "OFF"
             if ns.UI and ns.UI.UpdateRPTick then ns.UI:UpdateRPTick() end
             if ns.Options and ns.Options.RefreshActiveTab then ns.Options:RefreshActiveTab() end
@@ -489,13 +581,17 @@ SlashCmdList["CLCDK2"] = function(input)
         local res = (ns.ModeDetect and ns.ModeDetect:GetResilience()) or 0
         local amsNeed = (ns.BossDetect and ns.BossDetect:NeedsAMSReserve("target")) and true or false
         local pts = ns.talentPoints or { 0, 0, 0 }
+        local customCount = 0
+        if ns.db and ns.db.customTrackers then
+            for _ in pairs(ns.db.customTrackers) do customCount = customCount + 1 end
+        end
         ns:Print("--- CLC DK2 Debug Snapshot ---")
         ns:Print(format("Spec: %s (%d/%d/%d) | Presence: %s | Mode: %s (override=%s, reason=%s, res=%d)",
             tostring(ns.spec), pts[1] or 0, pts[2] or 0, pts[3] or 0,
             tostring(ns.presence), tostring(ns.mode), tostring(ns.db.modeOverride), tostring(ns.modeReason), res))
-        ns:Print(format("Glyphs: Disease=%s | FrostStrike=%s | HowlingBlast=%s | AoE=%s (manual=%s)",
+        ns:Print(format("Glyphs: Disease=%s | FrostStrike=%s | HowlingBlast=%s | AoE=%s (manual=%s) | CustomIDs=%d",
             tostring(ns.glyphs.disease == true), tostring(ns.glyphs.frostStrike == true),
-            tostring(ns.glyphs.howlingBlast == true), tostring(st.aoeMode == true), tostring(ns.aoeManual)))
+            tostring(ns.glyphs.howlingBlast == true), tostring(st.aoeMode == true), tostring(ns.aoeManual), customCount))
         ns:Print(format("Target: HP=%.1f%% | Boss=%s | AMSFight=%s (mode=%s) | TTD=%s | Lust=%.1fs",
             st.targetHP or 0, tostring(st.isBoss == true), tostring(amsNeed), tostring(ns.db.amsReserveMode),
             ttdStr, st.lustRemaining or 0))
@@ -514,7 +610,7 @@ SlashCmdList["CLCDK2"] = function(input)
 
     else
         ns:Print("Commands (v" .. ns.version .. "):")
-        ns:Print("  |cffffff00/clcdk2 config|r - Open 6-tab configuration window")
+        ns:Print("  |cffffff00/clcdk2 config [tab]|r - Open configuration window (general/unholy/frost/blood/tank/pvp/custom)")
         ns:Print("  |cffffff00/clcdk2 mode <auto|pve|pvp|tank>|r - Set or inspect active mode")
         ns:Print("  |cffffff00/clcdk2 ams <smart|boss|always|off>|r - Configure PvE AMS RP reserve")
         ns:Print("  |cffffff00/clcdk2 aoe|r - Toggle manual AoE mode")
