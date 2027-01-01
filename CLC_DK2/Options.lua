@@ -13,105 +13,208 @@ local deg = math.deg
 local atan2 = math.atan2
 local ipairs = ipairs
 local pairs = pairs
+local tonumber = tonumber
 local tostring = tostring
+local tinsert = table.insert
+local tsort = table.sort
+local strlower = string.lower
+local strmatch = string.match
+local GetSpellInfo = GetSpellInfo
 
--- Ordered tracker catalog organized by category for clean 2-level 3.3.5a dropdowns
+local NUM_SLOTS = ns.NUM_TRACKER_SLOTS or 16
+local QUESTION_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+-- Complete 3.3.5a Death Knight built-in tracker catalog (all categories & items sorted alphabetically)
 local TRACKER_CATEGORIES = {
     {
-        id = "DEBUFFS",
-        label = "Diseases & Debuffs",
+        id = "DEFENSIVES",
+        label = "Defensives & Survival",
+        allowCustom = true,
         items = {
-            { key = "FROST_FEVER",   label = "Frost Fever" },
-            { key = "BLOOD_PLAGUE",  label = "Blood Plague" },
-            { key = "EBON_PLAGUE",   label = "Ebon Plague / Crypt Fever" },
-            { key = "CHAINS_OF_ICE", label = "Chains of Ice (Snare)" },
+            { key = "AMS",            label = "Anti-Magic Shell (AMS)" },
+            { key = "AMZ",            label = "Anti-Magic Zone (AMZ)" },
+            { key = "BLADE_BARRIER",  label = "Blade Barrier (5% DR)" },
+            { key = "BONE_SHIELD",    label = "Bone Shield (Charges / CD)" },
+            { key = "DEATH_PACT",     label = "Death Pact" },
+            { key = "IBF",            label = "Icebound Fortitude (IBF)" },
+            { key = "LICHBORNE",      label = "Lichborne" },
+            { key = "RUNE_TAP",       label = "Rune Tap" },
+            { key = "VAMPIRIC_BLOOD", label = "Vampiric Blood" },
         },
     },
     {
-        id = "BUFFS",
-        label = "Self Buffs & Procs",
+        id = "DEBUFFS",
+        label = "Diseases & Debuffs",
+        allowCustom = true,
         items = {
-            { key = "DESOLATION",      label = "Desolation" },
-            { key = "KILLING_MACHINE", label = "Killing Machine Proc" },
-            { key = "RIME",            label = "Rime (Freezing Fog)" },
-            { key = "UNHOLY_STRENGTH", label = "Unholy Strength (Fallen Crusader)" },
-            { key = "BLADE_BARRIER",   label = "Blade Barrier (5% DR)" },
-            { key = "BONE_SHIELD",     label = "Bone Shield (Charges / CD)" },
-            { key = "HORN_OF_WINTER",  label = "Horn of Winter / Strength of Earth" },
-            { key = "GHOUL_FRENZY",    label = "Ghoul Frenzy (Pet Buff)" },
-            { key = "PET",             label = "Living Ghoul Status" },
+            { key = "BLOOD_PLAGUE",  label = "Blood Plague" },
+            { key = "CHAINS_OF_ICE", label = "Chains of Ice (Snare)" },
+            { key = "DESECRATION",   label = "Desecration" },
+            { key = "EBON_PLAGUE",   label = "Ebon Plague / Crypt Fever" },
+            { key = "FROST_FEVER",   label = "Frost Fever" },
+            { key = "MARK_OF_BLOOD", label = "Mark of Blood" },
+            { key = "RAZORICE",      label = "Razorice (Frost Vulnerability)" },
+            { key = "UNHOLY_BLIGHT", label = "Unholy Blight" },
+        },
+    },
+    {
+        id = "GHOUL",
+        label = "Ghoul & Pet",
+        allowCustom = true,
+        items = {
+            { key = "GHOUL_FRENZY", label = "Ghoul Frenzy (Pet Buff)" },
+            { key = "GHOUL_HUDDLE", label = "Ghoul Huddle (Pet CD)" },
+            { key = "GHOUL_LEAP",   label = "Ghoul Leap (Pet CD)" },
+            { key = "GNAW",         label = "Gnaw (Pet Stun)" },
+            { key = "PET",          label = "Living Ghoul Status" },
         },
     },
     {
         id = "CONTROL",
         label = "Interrupts & Utility",
+        allowCustom = true,
         items = {
-            { key = "MIND_FREEZE",    label = "Mind Freeze (Interrupt Glow)" },
-            { key = "STRANGULATE",    label = "Strangulate" },
-            { key = "DEATH_GRIP",     label = "Death Grip" },
             { key = "DARK_COMMAND",   label = "Dark Command (Taunt)" },
-            { key = "RUNE_STRIKE",    label = "Rune Strike (Usable / Queued)" },
-            { key = "GNAW",           label = "Ghoul Gnaw (Pet Stun)" },
+            { key = "DEATH_GATE",     label = "Death Gate" },
+            { key = "DEATH_GRIP",     label = "Death Grip" },
             { key = "HUNGERING_COLD", label = "Hungering Cold" },
-        },
-    },
-    {
-        id = "COOLDOWNS",
-        label = "Major Cooldowns",
-        items = {
-            { key = "GARGOYLE",            label = "Summon Gargoyle (Snapshot Glow)" },
-            { key = "UNBREAKABLE_ARMOR",   label = "Unbreakable Armor" },
-            { key = "BLOOD_TAP",           label = "Blood Tap" },
-            { key = "HYSTERIA",            label = "Hysteria" },
-            { key = "DANCING_RUNE_WEAPON", label = "Dancing Rune Weapon" },
-            { key = "ERW",                 label = "Empower Rune Weapon" },
-            { key = "ARMY_OF_THE_DEAD",    label = "Army of the Dead" },
-        },
-    },
-    {
-        id = "DEFENSIVES",
-        label = "Defensives & Survival",
-        items = {
-            { key = "AMS",            label = "Anti-Magic Shell (AMS)" },
-            { key = "IBF",            label = "Icebound Fortitude (IBF)" },
-            { key = "VAMPIRIC_BLOOD", label = "Vampiric Blood" },
-            { key = "RUNE_TAP",       label = "Rune Tap" },
-            { key = "DEATH_PACT",     label = "Death Pact" },
-            { key = "LICHBORNE",      label = "Lichborne" },
-            { key = "AMZ",            label = "Anti-Magic Zone (AMZ)" },
-        },
-    },
-    {
-        id = "ADAPTIVE",
-        label = "Smart Adaptive Slots",
-        items = {
-            { key = "SPEC_TANK_CD",      label = "Auto Spec Tank CD (VB/UA/Bone)" },
-            { key = "SPEC_TANK_UTILITY", label = "Auto Spec Tank Tool (RT/LB/AMZ)" },
-            { key = "PVP_CC",            label = "Auto PvP CC (Gnaw/HC/Chains)" },
-            { key = "PVP_SURVIVAL",      label = "Auto PvP Survival (LB/AMZ/VB)" },
-            { key = "PVP_BURST",         label = "Auto PvP Burst (Garg/UA/Hyst)" },
+            { key = "MIND_FREEZE",    label = "Mind Freeze (Interrupt Glow)" },
+            { key = "PATH_OF_FROST",  label = "Path of Frost" },
+            { key = "RAISE_ALLY",     label = "Raise Ally" },
+            { key = "STRANGULATE",    label = "Strangulate" },
         },
     },
     {
         id = "ITEMS",
         label = "Items, Potions & Racials",
+        allowCustom = true,
         items = {
-            { key = "ENG_GLOVES",  label = "Engineering Gloves (Slot 10)" },
             { key = "POTION",      label = "Combat Potion (DPS/Tank Auto)" },
+            { key = "ENG_GLOVES",  label = "Engineering Gloves (Slot 10)" },
             { key = "PVP_TRINKET", label = "PvP Trinket / Every Man" },
+            { key = "RACIAL",      label = "Racial Cooldown" },
             { key = "TRINKET_1",   label = "Trinket 1 (Top)" },
             { key = "TRINKET_2",   label = "Trinket 2 (Bottom)" },
-            { key = "RACIAL",      label = "Racial Cooldown" },
+        },
+    },
+    {
+        id = "COOLDOWNS",
+        label = "Major Cooldowns",
+        allowCustom = true,
+        items = {
+            { key = "ARMY_OF_THE_DEAD",    label = "Army of the Dead" },
+            { key = "BLOOD_TAP",           label = "Blood Tap" },
+            { key = "DANCING_RUNE_WEAPON", label = "Dancing Rune Weapon" },
+            { key = "ERW",                 label = "Empower Rune Weapon" },
+            { key = "HYSTERIA",            label = "Hysteria" },
+            { key = "RAISE_DEAD_CD",       label = "Raise Dead (CD)" },
+            { key = "GARGOYLE",            label = "Summon Gargoyle (Snapshot Glow)" },
+            { key = "UNBREAKABLE_ARMOR",   label = "Unbreakable Armor" },
+        },
+    },
+    {
+        id = "PRESENCES",
+        label = "Presences",
+        allowCustom = true,
+        items = {
+            { key = "ACTIVE_PRESENCE", label = "Active Presence (Auto)" },
+            { key = "BLOOD_PRESENCE",  label = "Blood Presence" },
+            { key = "FROST_PRESENCE",  label = "Frost Presence" },
+            { key = "UNHOLY_PRESENCE", label = "Unholy Presence" },
+        },
+    },
+    {
+        id = "ROTATION",
+        label = "Rotational & Rune Abilities",
+        allowCustom = true,
+        items = {
+            { key = "BLOOD_BOIL",       label = "Blood Boil" },
+            { key = "BLOOD_STRIKE",     label = "Blood Strike" },
+            { key = "CORPSE_EXPLOSION", label = "Corpse Explosion" },
+            { key = "DEATH_AND_DECAY",  label = "Death and Decay" },
+            { key = "DEATH_COIL",       label = "Death Coil" },
+            { key = "DEATH_STRIKE",     label = "Death Strike" },
+            { key = "FROST_STRIKE",     label = "Frost Strike" },
+            { key = "HEART_STRIKE",     label = "Heart Strike" },
+            { key = "HOWLING_BLAST",    label = "Howling Blast" },
+            { key = "ICY_TOUCH",        label = "Icy Touch" },
+            { key = "OBLITERATE",       label = "Obliterate" },
+            { key = "PESTILENCE",       label = "Pestilence" },
+            { key = "PLAGUE_STRIKE",    label = "Plague Strike" },
+            { key = "RUNE_STRIKE",      label = "Rune Strike (Usable / Queued)" },
+            { key = "SCOURGE_STRIKE",   label = "Scourge Strike" },
+        },
+    },
+    {
+        id = "BUFFS",
+        label = "Self Buffs & Procs",
+        allowCustom = true,
+        items = {
+            { key = "ABOMINATIONS_MIGHT",  label = "Abomination's Might" },
+            { key = "CINDERGLACIER",       label = "Cinderglacier" },
+            { key = "DESOLATION",          label = "Desolation" },
+            { key = "HORN_OF_WINTER",      label = "Horn of Winter / Strength of Earth" },
+            { key = "ICY_TALONS",          label = "Icy Talons" },
+            { key = "IMPROVED_ICY_TALONS", label = "Improved Icy Talons" },
+            { key = "KILLING_MACHINE",     label = "Killing Machine Proc" },
+            { key = "RIME",                label = "Rime (Freezing Fog)" },
+            { key = "SCENT_OF_BLOOD",      label = "Scent of Blood" },
+            { key = "T10_BLOOD_ARMOR",     label = "T10 Blood Armor (4pc Tank)" },
+            { key = "T10_ADVANTAGE",       label = "T10 DPS Advantage (4pc)" },
+            { key = "UNHOLY_STRENGTH",     label = "Unholy Strength (Fallen Crusader)" },
+        },
+    },
+    {
+        id = "ADAPTIVE",
+        label = "Smart Adaptive Slots",
+        allowCustom = false,
+        items = {
+            { key = "PVP_BURST",         label = "Auto PvP Burst (Garg/UA/Hyst)" },
+            { key = "PVP_CC",            label = "Auto PvP CC (Gnaw/HC/Chains)" },
+            { key = "PVP_SURVIVAL",      label = "Auto PvP Survival (LB/AMZ/VB)" },
+            { key = "SPEC_TANK_CD",      label = "Auto Spec Tank CD (VB/UA/Bone)" },
+            { key = "SPEC_TANK_UTILITY", label = "Auto Spec Tank Tool (RT/LB/AMZ)" },
         },
     },
 }
 
+-- Guarantee strict alphabetical order for categories and built-in items at load time
+tsort(TRACKER_CATEGORIES, function(a, b)
+    return strlower(a.label) < strlower(b.label)
+end)
+
 local TRACKER_LABELS = { NONE = "(Empty / Hidden)" }
+local CATEGORY_LABELS = {}
+local CUSTOM_CATEGORY_OPTIONS = {}
+
 for _, cat in ipairs(TRACKER_CATEGORIES) do
+    tsort(cat.items, function(a, b)
+        return strlower(a.label) < strlower(b.label)
+    end)
+    CATEGORY_LABELS[cat.id] = cat.label
+    if cat.allowCustom then
+        tinsert(CUSTOM_CATEGORY_OPTIONS, { key = cat.id, label = cat.label })
+    end
     for _, item in ipairs(cat.items) do
         TRACKER_LABELS[item.key] = item.label
     end
 end
+
+local CUSTOM_MODE_OPTIONS = {
+    { key = "AUTO",        label = "Auto (Buff / Debuff / CD)" },
+    { key = "BUFF",        label = "Player Buff (Proc / Trinket / Sigil)" },
+    { key = "DEBUFF_MINE", label = "Target Debuff (Cast by You)" },
+    { key = "DEBUFF_ANY",  label = "Target Debuff (Any Caster)" },
+    { key = "CD",          label = "Spell Cooldown Only" },
+}
+
+local CUSTOM_MODE_SHORT = {
+    AUTO        = "Auto",
+    BUFF        = "Buff",
+    DEBUFF_MINE = "My Debuff",
+    DEBUFF_ANY  = "Any Debuff",
+    CD          = "Cooldown",
+}
 
 local VISIBILITY_OPTIONS = {
     { key = "ALWAYS", label = "Always Show" },
@@ -150,6 +253,7 @@ local SPEC_TABS = {
     { id = "BLOOD",   label = "Blood" },
     { id = "TANK",    label = "Tanking" },
     { id = "PVP",     label = "PvP" },
+    { id = "CUSTOM",  label = "Custom" },
 }
 
 local function GetOptionLabel(list, key)
@@ -159,6 +263,67 @@ local function GetOptionLabel(list, key)
         end
     end
     return tostring(key or "")
+end
+
+-- Resolve display label for any tracker key (including dynamic CUSTOM_<spellID>)
+local function GetTrackerDisplayLabel(key)
+    if not key or key == "NONE" then
+        return TRACKER_LABELS.NONE
+    end
+    if TRACKER_LABELS[key] then
+        return TRACKER_LABELS[key]
+    end
+    local customID = strmatch(key, "^CUSTOM_(%d+)$")
+    if customID then
+        local idNum = tonumber(customID)
+        local cfg = ns.db and ns.db.customTrackers and ns.db.customTrackers[idNum]
+        local liveName = GetSpellInfo(idNum)
+        local dispName = (liveName and liveName ~= "") and liveName or (cfg and cfg.name) or ("Spell " .. customID)
+        return dispName .. " [" .. customID .. "]"
+    end
+    return tostring(key)
+end
+
+-- Build merged, strictly alphabetically sorted item list for a category submenu (built-in + custom spells)
+local function BuildMergedCategoryItems(cat)
+    local merged = {}
+    for _, item in ipairs(cat.items) do
+        tinsert(merged, {
+            key = item.key,
+            label = item.label,
+            sortKey = strlower(item.label),
+            isCustom = false,
+        })
+    end
+
+    local customMap = ns.db and ns.db.customTrackers
+    if customMap then
+        for idKey, cfg in pairs(customMap) do
+            if type(cfg) == "table" and (cfg.category or "BUFFS") == cat.id then
+                local idNum = tonumber(cfg.id or idKey)
+                if idNum then
+                    local liveName = GetSpellInfo(idNum)
+                    local dispName = (liveName and liveName ~= "") and liveName or (cfg.name or ("Spell " .. idNum))
+                    local fullLabel = dispName .. " [" .. idNum .. "]"
+                    tinsert(merged, {
+                        key = "CUSTOM_" .. idNum,
+                        label = fullLabel,
+                        sortKey = strlower(dispName),
+                        isCustom = true,
+                    })
+                end
+            end
+        end
+    end
+
+    tsort(merged, function(a, b)
+        if a.sortKey == b.sortKey then
+            return strlower(a.label) < strlower(b.label)
+        end
+        return a.sortKey < b.sortKey
+    end)
+
+    return merged
 end
 
 local function ApplyLiveRefresh()
@@ -403,7 +568,7 @@ local function CreateSlider(parent, name, label, minVal, maxVal, step, width, x,
     return slider
 end
 
-local function CreateSimpleDropdown(parent, name, labelText, optionList, width, x, y, getter, setter)
+local function CreateSimpleDropdown(parent, name, labelText, optionList, width, x, y, getter, setter, liveRefresh)
     local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     lbl:SetText(labelText)
@@ -423,7 +588,9 @@ local function CreateSimpleDropdown(parent, name, labelText, optionList, width, 
             info.func = function()
                 setter(opt.key)
                 UIDropDownMenu_SetText(dd, opt.label)
-                ApplyLiveRefresh()
+                if liveRefresh ~= false then
+                    ApplyLiveRefresh()
+                end
             end
             UIDropDownMenu_AddButton(info, level)
         end
@@ -439,13 +606,13 @@ end
 local function CreateTrackerDropdown(parent, name, slotIndex, profileKey, x, y)
     local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 6)
-    lbl:SetWidth(44)
+    lbl:SetWidth(46)
     lbl:SetJustifyH("LEFT")
     lbl:SetText(format("Slot %d:", slotIndex))
 
     local dd = CreateFrame("Frame", name, parent, "UIDropDownMenuTemplate")
-    dd:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 34, y)
-    UIDropDownMenu_SetWidth(dd, 186)
+    dd:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 36, y)
+    UIDropDownMenu_SetWidth(dd, 192)
     UIDropDownMenu_JustifyText(dd, "LEFT")
 
     UIDropDownMenu_Initialize(dd, function(self, level)
@@ -477,9 +644,10 @@ local function CreateTrackerDropdown(parent, name, slotIndex, profileKey, x, y)
             local catId = UIDROPDOWNMENU_MENU_VALUE
             for _, cat in ipairs(TRACKER_CATEGORIES) do
                 if cat.id == catId then
-                    for _, item in ipairs(cat.items) do
+                    local sortedItems = BuildMergedCategoryItems(cat)
+                    for _, item in ipairs(sortedItems) do
                         local itemInfo = UIDropDownMenu_CreateInfo()
-                        itemInfo.text = item.label
+                        itemInfo.text = item.isCustom and ("|cff66ffcc" .. item.label .. "|r") or item.label
                         itemInfo.value = item.key
                         itemInfo.checked = (current == item.key)
                         itemInfo.func = function()
@@ -498,7 +666,7 @@ local function CreateTrackerDropdown(parent, name, slotIndex, profileKey, x, y)
 
     dd.Refresh = function(self)
         local key = ns.db.trackers[profileKey][slotIndex] or "NONE"
-        UIDropDownMenu_SetText(self, TRACKER_LABELS[key] or key)
+        UIDropDownMenu_SetText(self, GetTrackerDisplayLabel(key))
     end
 
     return dd
@@ -560,14 +728,14 @@ function Options:BuildGeneralTab(pane)
 
     controls[#controls + 1] = CreateSimpleDropdown(
         pane, "CLC_DK2_Opt_Visibility", "Visibility Rule:",
-        VISIBILITY_OPTIONS, 215, 14, -156,
+        VISIBILITY_OPTIONS, 225, 14, -158,
         function() return ns.db.visibility or "ALWAYS" end,
         function(v) ns.db.visibility = v end
     )
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_Scale", "Frame Scale",
-        0.5, 2.0, 0.05, 235, 16, -216, "x",
+        0.5, 2.0, 0.05, 245, 16, -220, "x",
         function() return ns.db.scale or 1.0 end,
         function(v)
             ns.db.scale = v
@@ -577,7 +745,7 @@ function Options:BuildGeneralTab(pane)
 
     controls[#controls + 1] = CreateSimpleDropdown(
         pane, "CLC_DK2_Opt_Potion", "Tracked DPS Potion:",
-        POTION_OPTIONS, 215, 14, -258,
+        POTION_OPTIONS, 225, 14, -264,
         function() return ns.db.potionChoice or "SPEED" end,
         function(v) ns.db.potionChoice = v end
     )
@@ -585,16 +753,16 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_SoE", "Respect Shaman Strength of Earth",
         "Suppress the Missing Horn of Winter alert when a Shaman's Strength of Earth Totem is active (HoW still fills dead GCDs).",
-        12, -312,
+        12, -320,
         function() return ns.db.respectStrengthOfEarth ~= false end,
         function(v) ns.db.respectStrengthOfEarth = v end
     )
 
     -- Left Info Card
     local leftNote = CreateFrame("Frame", nil, pane)
-    leftNote:SetPoint("TOPLEFT", pane, "TOPLEFT", 14, -346)
-    leftNote:SetWidth(262)
-    leftNote:SetHeight(80)
+    leftNote:SetPoint("TOPLEFT", pane, "TOPLEFT", 14, -360)
+    leftNote:SetWidth(272)
+    leftNote:SetHeight(112)
     leftNote:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -610,15 +778,17 @@ function Options:BuildGeneralTab(pane)
     leftNoteText:SetJustifyV("TOP")
     leftNoteText:SetText(
         "|cffea546bAuto AoE & Mode Pill:|r\n" ..
-        "Cleave/Pestilence hitting 3+ targets switches to AoE Mode (or /clcdk2 aoe). Left-click the HUD Mode pill to override; Right-click for AUTO."
+        "Cleave/Pestilence hitting 3+ targets enters AoE Mode (or /clcdk2 aoe). Left-click the HUD Mode pill to override; Right-click for AUTO.\n\n" ..
+        "|cffea546b16 Tracker Slots & Custom IDs:|r\n" ..
+        "Use the Custom tab to add any 3.3.5a Spell ID (trinket procs, sigils, buffs) to any tracker dropdown."
     )
 
     -- RIGHT COLUMN: Mode Auto-Detection & Core PvE Rules
-    CreateSectionHeader(pane, "Mode Detection & PvE Rules", 298, -10)
+    CreateSectionHeader(pane, "Mode Detection & PvE Rules", 306, -10)
 
     controls[#controls + 1] = CreateSimpleDropdown(
         pane, "CLC_DK2_Opt_ModeOverride", "Active Mode Override:",
-        MODE_OVERRIDE_OPTIONS, 240, 298, -30,
+        MODE_OVERRIDE_OPTIONS, 248, 306, -30,
         function() return ns.db.modeOverride or "AUTO" end,
         function(v)
             if ns.ModeDetect and ns.ModeDetect.SetOverride then
@@ -631,7 +801,7 @@ function Options:BuildGeneralTab(pane)
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_Resil", "PvP Resilience Threshold",
-        0, 1200, 25, 255, 300, -92, "",
+        0, 1200, 25, 265, 308, -94, "",
         function() return ns.db.pvpResilienceThreshold or 250 end,
         function(v) ns.db.pvpResilienceThreshold = v end
     )
@@ -639,7 +809,7 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_WorldPvP", "Detect Open-World Hostile Players",
         "Auto-switch to PvP Mode when targeting a hostile player outside raids and dungeons.",
-        296, -130,
+        304, -132,
         function() return ns.db.pvpDetectOpenWorldTarget ~= false end,
         function(v) ns.db.pvpDetectOpenWorldTarget = v end
     )
@@ -647,44 +817,44 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_FrostTank", "Frost Presence Auto-Triggers Tank Mode",
         "Switch to Tank Mode when entering Frost Presence in PvE (never overrides Arena, BG, or PvP Resilience Mode).",
-        296, -154,
+        304, -156,
         function() return ns.db.modeAutoTankFrostPresence ~= false end,
         function(v) ns.db.modeAutoTankFrostPresence = v end
     )
 
     controls[#controls + 1] = CreateSimpleDropdown(
         pane, "CLC_DK2_Opt_AMSMode", "PvE AMS Runic Power Reserve:",
-        AMS_MODE_OPTIONS, 240, 298, -186,
+        AMS_MODE_OPTIONS, 248, 306, -188,
         function() return ns.db.amsReserveMode or "SMART" end,
         function(v) ns.db.amsReserveMode = v end
     )
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_AMSRP", "AMS Reserved RP (When Off CD)",
-        0, 60, 5, 255, 300, -250, " RP",
+        0, 60, 5, 265, 308, -252, " RP",
         function() return ns.db.amsReserveRP or 20 end,
         function(v) ns.db.amsReserveRP = v end
     )
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_DisRef", "Disease Refresh",
-        1.0, 6.0, 0.5, 118, 300, -304, "s",
+        1.0, 6.0, 0.5, 122, 308, -308, "s",
         function() return ns.db.diseaseRefresh or 2.5 end,
         function(v) ns.db.diseaseRefresh = v end
     )
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_DisTTD", "Min TTD (Dis.)",
-        0, 20, 1, 118, 437, -304, "s",
+        0, 20, 1, 122, 450, -308, "s",
         function() return ns.db.diseaseMinTTD or 9 end,
         function(v) ns.db.diseaseMinTTD = v end
     )
 
-    -- Live Diagnostics Card (Glyphs & Resilience)
+    -- Live Diagnostics Card
     local diagBox = CreateFrame("Frame", nil, pane)
-    diagBox:SetPoint("TOPLEFT", pane, "TOPLEFT", 298, -346)
-    diagBox:SetWidth(270)
-    diagBox:SetHeight(80)
+    diagBox:SetPoint("TOPLEFT", pane, "TOPLEFT", 306, -360)
+    diagBox:SetWidth(278)
+    diagBox:SetHeight(112)
     diagBox:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -701,16 +871,22 @@ function Options:BuildGeneralTab(pane)
     diagBox.Refresh = function()
         local res = (ns.ModeDetect and ns.ModeDetect:GetResilience()) or 0
         local g = ns.glyphs or {}
+        local customCnt = 0
+        if ns.db and ns.db.customTrackers then
+            for _ in pairs(ns.db.customTrackers) do customCnt = customCnt + 1 end
+        end
         diagText:SetText(format(
             "|cffea546bLive Auto-Detection:|r\n" ..
-            "Mode: |cffffffff%s|r (%s) | Resil: |cffffffff%d|r\n" ..
-            "Presence: |cffffffff%s|r\n" ..
-            "Glyphs: Disease=%s  FS=%s  HB=%s",
-            tostring(ns.mode or "PVE"), tostring(ns.modeReason or "?"), res,
-            tostring(ns.presence or "NONE"),
+            "Mode: |cffffffff%s|r (%s)\n" ..
+            "Resilience: |cffffffff%d|r  |  Presence: |cffffffff%s|r\n" ..
+            "Glyphs: Disease=%s  FS=%s  HB=%s\n" ..
+            "Custom Spell IDs Saved: |cffffffff%d|r",
+            tostring(ns.mode or "PVE"), tostring(ns.modeReason or "?"),
+            res, tostring(ns.presence or "NONE"),
             g.disease and "|cff66ff88Yes|r" or "|cff888888No|r",
             g.frostStrike and "|cff66ff88Yes|r" or "|cff888888No|r",
-            g.howlingBlast and "|cff66ff88Yes|r" or "|cff888888No|r"
+            g.howlingBlast and "|cff66ff88Yes|r" or "|cff888888No|r",
+            customCnt
         ))
     end
     controls[#controls + 1] = diagBox
@@ -762,8 +938,8 @@ function Options:BuildProfileTab(pane, profileKey, titleText)
             function(v) ns.db.frostSyncBloodRunes = v end
         )
         local info = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        info:SetPoint("TOPLEFT", pane, "TOPLEFT", 312, -34)
-        info:SetWidth(256)
+        info:SetPoint("TOPLEFT", pane, "TOPLEFT", 316, -34)
+        info:SetWidth(266)
         info:SetJustifyH("LEFT")
         info:SetText("|cffaaaaaaAuto-detects Glyph of Disease, Glyph of Frost Strike (32 RP), Glyph of Howling Blast, and Annihilation.|r")
 
@@ -777,14 +953,14 @@ function Options:BuildProfileTab(pane, profileKey, titleText)
         )
         local info = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         info:SetPoint("TOPLEFT", pane, "TOPLEFT", 16, -68)
-        info:SetWidth(548)
+        info:SetWidth(560)
         info:SetJustifyH("LEFT")
         info:SetText("|cffaaaaaaModels Death Rune Mastery: Death Strike consumes native F+U runes only, preserving all Death Runes for your 4x Heart Strike cycle.|r")
 
     elseif profileKey == "TANK" then
         controls[#controls + 1] = CreateSimpleDropdown(
             pane, "CLC_DK2_Opt_TankStyle", "Tanking Style (Blood / Frost / Unholy):",
-            TANK_STYLE_OPTIONS, 225, 14, -28,
+            TANK_STYLE_OPTIONS, 232, 14, -28,
             function() return ns.db.tankStyle or "BALANCED" end,
             function(v) ns.db.tankStyle = v end
         )
@@ -797,19 +973,19 @@ function Options:BuildProfileTab(pane, profileKey, titleText)
         )
         controls[#controls + 1] = CreateSimpleDropdown(
             pane, "CLC_DK2_Opt_TankPot", "Tracked Tank Potion:",
-            POTION_OPTIONS, 225, 298, -28,
+            POTION_OPTIONS, 232, 306, -28,
             function() return ns.db.tankPotionChoice or "INDESTRUCTIBLE" end,
             function(v) ns.db.tankPotionChoice = v end
         )
         controls[#controls + 1] = CreateSlider(
             pane, "CLC_DK2_Opt_TankDSHP", "DS Heal HP%",
-            40, 100, 5, 118, 300, -86, "%",
+            40, 100, 5, 122, 308, -86, "%",
             function() return ns.db.tankDeathStrikeHP or 80 end,
             function(v) ns.db.tankDeathStrikeHP = v end
         )
         controls[#controls + 1] = CreateSlider(
             pane, "CLC_DK2_Opt_TankRP", "Tank RP Bank",
-            0, 60, 5, 118, 438, -86, "",
+            0, 60, 5, 122, 448, -86, "",
             function() return ns.db.tankReserveRP or 20 end,
             function(v) ns.db.tankReserveRP = v end
         )
@@ -831,60 +1007,60 @@ function Options:BuildProfileTab(pane, profileKey, titleText)
         )
         controls[#controls + 1] = CreateSlider(
             pane, "CLC_DK2_Opt_PvP_RP", "PvP RP Reserve (AMS/IBF/Pact)",
-            0, 60, 5, 240, 16, -92, " RP",
+            0, 60, 5, 248, 16, -92, " RP",
             function() return ns.db.pvpRPReserve or 20 end,
             function(v) ns.db.pvpRPReserve = v end
         )
         controls[#controls + 1] = CreateSlider(
             pane, "CLC_DK2_Opt_PvP_DSHP", "Defensive Death Strike HP%",
-            35, 95, 5, 245, 300, -44, "%",
+            35, 95, 5, 255, 308, -44, "%",
             function() return ns.db.pvpDeathStrikeHP or 70 end,
             function(v) ns.db.pvpDeathStrikeHP = v end
         )
         controls[#controls + 1] = CreateSlider(
             pane, "CLC_DK2_Opt_PvP_LichHP", "Lichborne Self-Heal DC HP%",
-            50, 100, 5, 245, 300, -92, "%",
+            50, 100, 5, 255, 308, -92, "%",
             function() return ns.db.pvpLichborneHealHP or 85 end,
             function(v) ns.db.pvpLichborneHealHP = v end
         )
     end
 
-    -- Subtle divider between Settings and 12-Slot Tracker Grid
+    -- Subtle divider between Settings and 16-Slot Tracker Grid
     local sep = pane:CreateTexture(nil, "ARTWORK")
     sep:SetTexture(0.72, 0.22, 0.28, 0.42)
     sep:SetHeight(1)
     sep:SetPoint("TOPLEFT", pane, "TOPLEFT", 12, -118)
     sep:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -12, -118)
 
-    -- 12 Configurable Tracker Slots (Left 1-6 | Right 7-12)
-    CreateSectionHeader(pane, "Left Grid - Slots 1-6 (Diseases & Control)", 14, -126)
-    CreateSectionHeader(pane, "Right Grid - Slots 7-12 (CDs & Survival)", 298, -126)
+    -- 16 Configurable Tracker Slots (Left 4x2: Slots 1-8 | Right 4x2: Slots 9-16)
+    CreateSectionHeader(pane, "Left Grid 4x2 - Slots 1-8 (Sorted A-Z)", 14, -126)
+    CreateSectionHeader(pane, "Right Grid 4x2 - Slots 9-16 (Sorted A-Z)", 306, -126)
 
-    for i = 1, 6 do
-        local rowY = -146 - ((i - 1) * 34)
+    for i = 1, 8 do
+        local rowY = -146 - ((i - 1) * 32)
         controls[#controls + 1] = CreateTrackerDropdown(
             pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, 14, rowY
         )
     end
 
-    for i = 7, 12 do
-        local rowY = -146 - ((i - 7) * 34)
+    for i = 9, 16 do
+        local rowY = -146 - ((i - 9) * 32)
         controls[#controls + 1] = CreateTrackerDropdown(
-            pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, 298, rowY
+            pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, 306, rowY
         )
     end
 
     -- Per-Profile Reset Button
     local resetBtn = CreateFrame("Button", nil, pane, "UIPanelButtonTemplate")
     resetBtn:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -12, 10)
-    resetBtn:SetWidth(220)
+    resetBtn:SetWidth(230)
     resetBtn:SetHeight(22)
     resetBtn:SetText("Reset " .. titleText .. " Slots to Default")
     resetBtn:SetScript("OnClick", function()
         local def = ns.defaults.trackers[profileKey]
         if def then
-            for i = 1, 12 do
-                ns.db.trackers[profileKey][i] = def[i]
+            for i = 1, NUM_SLOTS do
+                ns.db.trackers[profileKey][i] = def[i] or "NONE"
             end
         end
         Options:RefreshActiveTab()
@@ -893,6 +1069,327 @@ function Options:BuildProfileTab(pane, profileKey, titleText)
     end)
 
     pane.controls = controls
+end
+
+-- === CUSTOM SPELL IDs TAB ===
+
+local CUSTOM_LIST_VISIBLE_ROWS = 8
+local CUSTOM_LIST_ROW_HEIGHT = 28
+
+function Options:BuildCustomTab(pane)
+    local controls = {}
+
+    self.customDraft = {
+        category = "BUFFS",
+        mode = "AUTO",
+    }
+    self.customSortedList = {}
+
+    CreateSectionHeader(pane, "Add Custom Spell ID Tracker", 14, -10)
+
+    local desc = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    desc:SetPoint("TOPLEFT", pane, "TOPLEFT", 14, -28)
+    desc:SetWidth(568)
+    desc:SetJustifyH("LEFT")
+    desc:SetText("|cffaaaaaaAdd any 3.3.5a Spell ID (trinket procs, sigils, raid buffs, or abilities) and choose which tracker dropdown category it appears in. All custom spells sort alphabetically inside their category.|r")
+
+    -- Spell ID EditBox + Live Preview
+    local idLabel = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    idLabel:SetPoint("TOPLEFT", pane, "TOPLEFT", 14, -64)
+    idLabel:SetText("Spell ID:")
+
+    local idBox = CreateFrame("EditBox", "CLC_DK2_Opt_CustomIDBox", pane, "InputBoxTemplate")
+    idBox:SetPoint("TOPLEFT", pane, "TOPLEFT", 72, -60)
+    idBox:SetWidth(92)
+    idBox:SetHeight(22)
+    idBox:SetAutoFocus(false)
+    idBox:SetNumeric(true)
+    idBox:SetMaxLetters(7)
+    self.customIDBox = idBox
+
+    local previewBg = CreateFrame("Frame", nil, pane)
+    previewBg:SetPoint("LEFT", idBox, "RIGHT", 12, 0)
+    previewBg:SetWidth(308)
+    previewBg:SetHeight(26)
+    previewBg:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    previewBg:SetBackdropColor(0.08, 0.05, 0.07, 0.90)
+    previewBg:SetBackdropBorderColor(0.45, 0.18, 0.24, 0.85)
+
+    local previewIcon = previewBg:CreateTexture(nil, "ARTWORK")
+    previewIcon:SetPoint("LEFT", previewBg, "LEFT", 4, 0)
+    previewIcon:SetWidth(18)
+    previewIcon:SetHeight(18)
+    previewIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    previewIcon:SetTexture(QUESTION_ICON)
+
+    local previewText = previewBg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    previewText:SetPoint("LEFT", previewIcon, "RIGHT", 6, 0)
+    previewText:SetPoint("RIGHT", previewBg, "RIGHT", -6, 0)
+    previewText:SetJustifyH("LEFT")
+    previewText:SetText("|cff888888Enter a Spell ID to preview...|r")
+
+    local addBtn = CreateFrame("Button", "CLC_DK2_Opt_CustomAddBtn", pane, "UIPanelButtonTemplate")
+    addBtn:SetPoint("LEFT", previewBg, "RIGHT", 8, 0)
+    addBtn:SetWidth(90)
+    addBtn:SetHeight(24)
+    addBtn:SetText("Add Spell")
+
+    local statusLine = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statusLine:SetPoint("TOPLEFT", pane, "TOPLEFT", 14, -148)
+    statusLine:SetWidth(568)
+    statusLine:SetJustifyH("LEFT")
+    statusLine:SetText("")
+
+    local function UpdatePreview()
+        local raw = idBox:GetText()
+        local idNum = tonumber(raw)
+        if not idNum or idNum <= 0 then
+            previewIcon:SetTexture(QUESTION_ICON)
+            previewText:SetText("|cff888888Enter a Spell ID to preview...|r")
+            return
+        end
+        local sName, _, sIcon = GetSpellInfo(idNum)
+        if sName and sName ~= "" then
+            previewIcon:SetTexture(sIcon or QUESTION_ICON)
+            previewText:SetText(format("|cff66ff88%s|r  |cffaaaaaa(%d)|r", sName, idNum))
+        else
+            previewIcon:SetTexture(QUESTION_ICON)
+            previewText:SetText(format("|cffff5555Spell ID %d not found in 3.3.5a|r", idNum))
+        end
+    end
+
+    local function DoAddSpell()
+        local idNum = tonumber(idBox:GetText())
+        if not idNum or idNum <= 0 then
+            statusLine:SetText("|cffff5555Please enter a numeric Spell ID first.|r")
+            return
+        end
+        local ok, result = ns:AddCustomTracker(idNum, self.customDraft.category, self.customDraft.mode)
+        if ok then
+            local catLbl = CATEGORY_LABELS[self.customDraft.category] or self.customDraft.category
+            statusLine:SetText(format("|cff66ff88Added %s [%d] to %s (%s).|r",
+                result, idNum, catLbl, CUSTOM_MODE_SHORT[self.customDraft.mode] or self.customDraft.mode))
+            idBox:SetText("")
+            idBox:ClearFocus()
+            UpdatePreview()
+            self:RefreshCustomList()
+            ApplyLiveRefresh()
+        else
+            statusLine:SetText("|cffff5555" .. tostring(result) .. "|r")
+        end
+    end
+
+    idBox:SetScript("OnTextChanged", UpdatePreview)
+    idBox:SetScript("OnEnterPressed", DoAddSpell)
+    idBox:SetScript("OnEscapePressed", function(selfBox) selfBox:ClearFocus() end)
+    addBtn:SetScript("OnClick", DoAddSpell)
+
+    -- Dropdowns: Target Category & Tracking Mode
+    controls[#controls + 1] = CreateSimpleDropdown(
+        pane, "CLC_DK2_Opt_CustomCat", "Appears In Category Dropdown (Sorted A-Z):",
+        CUSTOM_CATEGORY_OPTIONS, 250, 14, -96,
+        function() return self.customDraft.category end,
+        function(v) self.customDraft.category = v end,
+        false
+    )
+
+    controls[#controls + 1] = CreateSimpleDropdown(
+        pane, "CLC_DK2_Opt_CustomMode", "Tracking Mode:",
+        CUSTOM_MODE_OPTIONS, 250, 306, -96,
+        function() return self.customDraft.mode end,
+        function(v) self.customDraft.mode = v end,
+        false
+    )
+
+    -- Divider
+    local sep = pane:CreateTexture(nil, "ARTWORK")
+    sep:SetTexture(0.72, 0.22, 0.28, 0.42)
+    sep:SetHeight(1)
+    sep:SetPoint("TOPLEFT", pane, "TOPLEFT", 12, -168)
+    sep:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -12, -168)
+
+    local listHeader = CreateSectionHeader(pane, "Saved Custom Spell IDs (0)", 14, -176)
+    self.customListHeader = listHeader
+
+    -- Scrollable List Container
+    local listBox = CreateFrame("Frame", "CLC_DK2_Opt_CustomListBox", pane)
+    listBox:SetPoint("TOPLEFT", pane, "TOPLEFT", 14, -198)
+    listBox:SetWidth(572)
+    listBox:SetHeight((CUSTOM_LIST_VISIBLE_ROWS * CUSTOM_LIST_ROW_HEIGHT) + 12)
+    listBox:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    listBox:SetBackdropColor(0.03, 0.02, 0.04, 0.92)
+    listBox:SetBackdropBorderColor(0.45, 0.16, 0.22, 0.85)
+
+    local emptyHint = listBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    emptyHint:SetPoint("CENTER", listBox, "CENTER", 0, 0)
+    emptyHint:SetWidth(520)
+    emptyHint:SetJustifyH("CENTER")
+    emptyHint:SetText(
+        "|cff888888No custom Spell IDs added yet.|r\n\n" ..
+        "|cffaaaaaaExamples for 3.3.5a Death Knights:|r\n" ..
+        "Sigil of Virulence: |cffffffff67383|r   |   Death's Verdict (H): |cffffffff67773|r   |   Sharpened Twilight Scale (H): |cffffffff75456|r\n" ..
+        "DBW Strength (H): |cffffffff71561|r   |   DBW Haste (H): |cffffffff71559|r   |   DBW Crit (H): |cffffffff71556|r"
+    )
+    self.customEmptyHint = emptyHint
+
+    local scrollFrame = CreateFrame("ScrollFrame", "CLC_DK2_Opt_CustomScrollFrame", listBox, "FauxScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", listBox, "TOPLEFT", 4, -6)
+    scrollFrame:SetPoint("BOTTOMRIGHT", listBox, "BOTTOMRIGHT", -26, 6)
+    scrollFrame:SetScript("OnVerticalScroll", function(selfScroll, offset)
+        FauxScrollFrame_OnVerticalScroll(selfScroll, offset, CUSTOM_LIST_ROW_HEIGHT, function()
+            Options:UpdateCustomScrollRows()
+        end)
+    end)
+    self.customScrollFrame = scrollFrame
+
+    self.customRows = {}
+    for i = 1, CUSTOM_LIST_VISIBLE_ROWS do
+        local row = CreateFrame("Frame", "CLC_DK2_Opt_CustomRow" .. i, listBox)
+        row:SetPoint("TOPLEFT", listBox, "TOPLEFT", 6, -6 - ((i - 1) * CUSTOM_LIST_ROW_HEIGHT))
+        row:SetWidth(536)
+        row:SetHeight(CUSTOM_LIST_ROW_HEIGHT - 2)
+
+        local rBg = row:CreateTexture(nil, "BACKGROUND")
+        rBg:SetAllPoints(row)
+        if (i % 2) == 0 then
+            rBg:SetTexture(0.12, 0.06, 0.08, 0.45)
+        else
+            rBg:SetTexture(0.08, 0.04, 0.06, 0.35)
+        end
+
+        local rIcon = row:CreateTexture(nil, "ARTWORK")
+        rIcon:SetPoint("LEFT", row, "LEFT", 4, 0)
+        rIcon:SetWidth(20)
+        rIcon:SetHeight(20)
+        rIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        row.icon = rIcon
+
+        local rName = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        rName:SetPoint("LEFT", rIcon, "RIGHT", 6, 0)
+        rName:SetWidth(218)
+        rName:SetJustifyH("LEFT")
+        row.nameText = rName
+
+        local rMeta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        rMeta:SetPoint("LEFT", rName, "RIGHT", 6, 0)
+        rMeta:SetWidth(208)
+        rMeta:SetJustifyH("LEFT")
+        row.metaText = rMeta
+
+        local rDel = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        rDel:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        rDel:SetWidth(64)
+        rDel:SetHeight(20)
+        rDel:SetText("Remove")
+        rDel:SetScript("OnClick", function()
+            if row.spellID then
+                local removedName = row.spellName or tostring(row.spellID)
+                ns:RemoveCustomTracker(row.spellID)
+                statusLine:SetText(format("|cffffcc66Removed %s [%d] (any slots using it were cleared).|r", removedName, row.spellID))
+                Options:RefreshCustomList()
+                ApplyLiveRefresh()
+            end
+        end)
+        row.delBtn = rDel
+
+        row:Hide()
+        self.customRows[i] = row
+    end
+
+    -- Refresh hook so switching to the Custom tab always updates the list
+    local listRefresher = {
+        Refresh = function()
+            UpdatePreview()
+            Options:RefreshCustomList()
+        end,
+    }
+    controls[#controls + 1] = listRefresher
+
+    pane.controls = controls
+end
+
+function Options:RefreshCustomList()
+    local list = {}
+    local customMap = ns.db and ns.db.customTrackers
+    if customMap then
+        for idKey, cfg in pairs(customMap) do
+            if type(cfg) == "table" then
+                local idNum = tonumber(cfg.id or idKey)
+                if idNum then
+                    local liveName, _, liveIcon = GetSpellInfo(idNum)
+                    local dispName = (liveName and liveName ~= "") and liveName or (cfg.name or ("Spell " .. idNum))
+                    tinsert(list, {
+                        id = idNum,
+                        name = dispName,
+                        icon = liveIcon or QUESTION_ICON,
+                        category = cfg.category or "BUFFS",
+                        mode = cfg.mode or "AUTO",
+                        sortKey = strlower(dispName),
+                    })
+                end
+            end
+        end
+    end
+
+    tsort(list, function(a, b)
+        if a.sortKey == b.sortKey then
+            return a.id < b.id
+        end
+        return a.sortKey < b.sortKey
+    end)
+
+    self.customSortedList = list
+
+    if self.customListHeader then
+        self.customListHeader:SetText(format("|cffea546bSaved Custom Spell IDs (%d)|r", #list))
+    end
+    if self.customEmptyHint then
+        if #list == 0 then
+            self.customEmptyHint:Show()
+        else
+            self.customEmptyHint:Hide()
+        end
+    end
+
+    self:UpdateCustomScrollRows()
+end
+
+function Options:UpdateCustomScrollRows()
+    if not self.customScrollFrame or not self.customRows then return end
+    local list = self.customSortedList or {}
+    local total = #list
+
+    FauxScrollFrame_Update(self.customScrollFrame, total, CUSTOM_LIST_VISIBLE_ROWS, CUSTOM_LIST_ROW_HEIGHT)
+    local offset = FauxScrollFrame_GetOffset(self.customScrollFrame) or 0
+
+    for i = 1, CUSTOM_LIST_VISIBLE_ROWS do
+        local row = self.customRows[i]
+        local item = list[i + offset]
+        if item then
+            row.spellID = item.id
+            row.spellName = item.name
+            row.icon:SetTexture(item.icon)
+            row.nameText:SetText(format("|cffffffff%s|r |cff888888[%d]|r", item.name, item.id))
+            local catLbl = CATEGORY_LABELS[item.category] or item.category
+            local modeLbl = CUSTOM_MODE_SHORT[item.mode] or item.mode
+            row.metaText:SetText(format("|cff66ffcc%s|r |cff888888(%s)|r", catLbl, modeLbl))
+            row:Show()
+        else
+            row.spellID = nil
+            row.spellName = nil
+            row:Hide()
+        end
+    end
 end
 
 -- === MAIN CONFIG FRAME ===
@@ -951,9 +1448,9 @@ function Options:BuildWindow()
     if self.frame then return end
 
     local f = CreateFrame("Frame", "CLC_DK2_OptionsFrame", UIParent)
-    f:SetWidth(620)
-    f:SetHeight(555)
-    f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
+    f:SetWidth(636)
+    f:SetHeight(610)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -991,12 +1488,12 @@ function Options:BuildWindow()
     local closeX = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeX:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
 
-    -- 6 Navigation Tabs (6 * 92 + 5 * 6 = 582px inside 584px usable width)
+    -- 7 Navigation Tabs (7 * 82 + 6 * 4 = 598px inside 600px usable width)
     self.tabButtons = {}
     self.panes = {}
 
-    local tabWidth = 92
-    local tabGap = 6
+    local tabWidth = 82
+    local tabGap = 4
     local tabStartX = 18
 
     for idx, tab in ipairs(SPEC_TABS) do
@@ -1040,6 +1537,7 @@ function Options:BuildWindow()
     self:BuildProfileTab(self.panes.BLOOD,  "BLOOD",  "Blood PvE")
     self:BuildProfileTab(self.panes.TANK,   "TANK",   "Tanking")
     self:BuildProfileTab(self.panes.PVP,    "PVP",    "PvP")
+    self:BuildCustomTab(self.panes.CUSTOM)
 
     -- Footer Controls
     local testBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -1097,7 +1595,7 @@ function Options:RegisterBlizzardPanel()
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     sub:SetWidth(540)
     sub:SetJustifyH("LEFT")
-    sub:SetText("Predictive 6-rune priority queue, 12-slot per-profile tracker, and automatic PvE / Tanking / PvP mode switching for Unholy, Frost, and Blood Death Knights.\n\nUse the button below, click the Death Coil minimap button, or type /clcdk2 config to open the movable configuration window.")
+    sub:SetText("Predictive 6-rune priority queue, 16-slot per-profile tracker with custom Spell IDs, and automatic PvE / Tanking / PvP mode switching for Unholy, Frost, and Blood Death Knights.\n\nUse the button below, click the Death Coil minimap button, or type /clcdk2 config to open the movable configuration window.")
 
     local openBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     openBtn:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -18)
