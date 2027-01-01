@@ -25,26 +25,30 @@ local UnitGUID = UnitGUID
 local GetRuneType = GetRuneType
 local GetRuneCooldown = GetRuneCooldown
 
--- Frame geometry (matches CLC_LOCK 366px width for cross-class muscle memory)
--- Left Grid (3x2 = 110x72) | Center Priority (72 + 4 + 34 = 110x72) | Right Grid (3x2 = 110x72)
-local FRAME_WIDTH = 366
+-- Frame geometry (v1.1.0 widened 442px HUD with 4x2 tracker grids on each side)
+-- Left Grid (4x2 = 148x72) | Center Priority (72 + 4 + 34 = 110x72) | Right Grid (4x2 = 148x72)
+-- Total Width: 8 + 148 + 10 + 110 + 10 + 148 + 8 = 442px (Usable Inner Width: 426px)
+local FRAME_WIDTH = 442
 local FRAME_HEIGHT_RUNES = 126
 local FRAME_HEIGHT_NORUNES = 108
 local PAD = 8
 local ZONE_GAP = 10
 local ICON_GAP = 4
 local TRACKER_SIZE = 34
+local TRACKER_COLS = 4
+local NUM_SLOTS = ns.NUM_TRACKER_SLOTS or 16
 local PRIMARY_SIZE = 72
 local SECONDARY_SIZE = 34
 local RUNE_BAR_HEIGHT = 14
-local RUNE_SEG_WIDTH = 55 -- (350 - 5*4) / 6 = 55px exact
+local RUNE_SEG_WIDTH = 66 -- 6*66 + 5*6 = 426px exact
+local RUNE_SEG_GAP = 6
 local BAR_HEIGHT = 18
-local RP_BAR_WIDTH = 192
-local STATUS_WIDTH = 96
-local MODE_PILL_WIDTH = 54 -- 192 + 4 + 96 + 4 + 54 = 350px exact
+local RP_BAR_WIDTH = 250
+local STATUS_WIDTH = 110
+local MODE_PILL_WIDTH = 58 -- 250 + 4 + 110 + 4 + 58 = 426px exact
 local CASTBAR_HEIGHT = 20
-local CASTBAR_WIDTH = 244
-local CASTTARGET_WIDTH = FRAME_WIDTH - CASTBAR_WIDTH - 4 -- 118px
+local CASTBAR_WIDTH = 300
+local CASTTARGET_WIDTH = FRAME_WIDTH - CASTBAR_WIDTH - 4 -- 138px exact
 
 -- 3.3.5a API Rune Slot Order: 1-2 Blood, 3-4 Unholy, 5-6 Frost.
 -- Visual display order matches standard Blizzard DK bar: Blood, Blood, Frost, Frost, Unholy, Unholy.
@@ -242,7 +246,7 @@ function UI:Initialize()
 
     self.frame = f
 
-    -- TOP ROW (Auto-hiding): Target Cast Bar (Left 244px) + Cast Target Pill (Right 118px)
+    -- TOP ROW (Auto-hiding): Target Cast Bar (Left 300px) + Cast Target Pill (Right 138px)
     local castRow = CreateFrame("Frame", "CLC_DK2_TargetCastRow", f)
     castRow:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, 2)
     castRow:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 2)
@@ -297,7 +301,7 @@ function UI:Initialize()
     castSpellText:SetText("")
     self.castSpellText = castSpellText
 
-    -- Target-of-Target Pill (sits flush to the right of the cast bar - catches Defile / Polymorph / Chaos Bolt!)
+    -- Target-of-Target Pill (sits flush to the right of the cast bar)
     local castTargetBox = CreateFrame("Frame", "CLC_DK2_TargetCastTarget", castRow)
     castTargetBox:SetPoint("TOPRIGHT", castRow, "TOPRIGHT", 0, 0)
     castTargetBox:SetWidth(CASTTARGET_WIDTH)
@@ -341,9 +345,12 @@ function UI:Initialize()
     dragText:SetText("|cffea546bCLC DK2|r - Drag to move (/clcdk2 lock)")
     self.dragBar = dragBar
 
-    -- Subtle vertical dividers separating Left Trackers | Priority Queue | Right Trackers
-    local leftDividerX = PAD + (TRACKER_SIZE * 3 + ICON_GAP * 2) + (ZONE_GAP / 2)
-    local rightDividerX = leftDividerX + (ZONE_GAP / 2) + (PRIMARY_SIZE + ICON_GAP + SECONDARY_SIZE) + (ZONE_GAP / 2)
+    -- Subtle vertical dividers separating Left Grid (4x2) | Priority Queue | Right Grid (4x2)
+    local sideGridWidth = (TRACKER_SIZE * TRACKER_COLS) + (ICON_GAP * (TRACKER_COLS - 1)) -- 148px
+    local leftDividerX = PAD + sideGridWidth + (ZONE_GAP / 2)
+    local centerStartX = PAD + sideGridWidth + ZONE_GAP
+    local rightDividerX = centerStartX + (PRIMARY_SIZE + ICON_GAP + SECONDARY_SIZE) + (ZONE_GAP / 2)
+    local rightStartX = centerStartX + (PRIMARY_SIZE + ICON_GAP + SECONDARY_SIZE) + ZONE_GAP
 
     local divL = f:CreateTexture(nil, "ARTWORK")
     divL:SetTexture(0.72, 0.22, 0.28, 0.38)
@@ -357,10 +364,10 @@ function UI:Initialize()
     divR:SetHeight(PRIMARY_SIZE)
     divR:SetPoint("TOPLEFT", f, "TOPLEFT", rightDividerX, -PAD)
 
-    -- 1. LEFT TRACKER GRID (Slots 1-6: Diseases, Procs, Interrupts, Control)
-    for i = 1, 6 do
-        local col = (i - 1) % 3
-        local row = floor((i - 1) / 3)
+    -- 1. LEFT TRACKER GRID (Slots 1-8: 4x2 Diseases, Procs, Interrupts, Utility)
+    for i = 1, 8 do
+        local col = (i - 1) % TRACKER_COLS
+        local row = floor((i - 1) / TRACKER_COLS)
         local x = PAD + col * (TRACKER_SIZE + ICON_GAP)
         local y = -(PAD + row * (TRACKER_SIZE + ICON_GAP))
 
@@ -370,8 +377,6 @@ function UI:Initialize()
     end
 
     -- 2. CENTER PRIORITY QUEUE (Slot 1 = Primary 72x72, Slot 2 = Next 34x34, Slot 3 = Preview 34x34)
-    local centerStartX = PAD + (TRACKER_SIZE * 3 + ICON_GAP * 2) + ZONE_GAP
-
     local p1 = CreateIconButton(f, "CLC_DK2_Priority1", PRIMARY_SIZE, true)
     p1:SetPoint("TOPLEFT", f, "TOPLEFT", centerStartX, -PAD)
     p1.tagText:SetText("NOW")
@@ -387,12 +392,11 @@ function UI:Initialize()
     p3.tagText:SetText("3")
     self.priorityButtons[3] = p3
 
-    -- 3. RIGHT TRACKER GRID (Slots 7-12: Cooldowns, Defensives, Buffs, Gloves, Potion)
-    local rightStartX = centerStartX + (PRIMARY_SIZE + ICON_GAP + SECONDARY_SIZE) + ZONE_GAP
-    for i = 7, 12 do
-        local idx = i - 6
-        local col = (idx - 1) % 3
-        local row = floor((idx - 1) / 3)
+    -- 3. RIGHT TRACKER GRID (Slots 9-16: 4x2 Cooldowns, Defensives, Buffs, Gloves, Potion)
+    for i = 9, 16 do
+        local idx = i - 8
+        local col = (idx - 1) % TRACKER_COLS
+        local row = floor((idx - 1) / TRACKER_COLS)
         local x = rightStartX + col * (TRACKER_SIZE + ICON_GAP)
         local y = -(PAD + row * (TRACKER_SIZE + ICON_GAP))
 
@@ -410,7 +414,7 @@ function UI:Initialize()
 
     for visIdx = 1, 6 do
         local slotID = VISUAL_TO_RUNE_SLOT[visIdx]
-        local x = (visIdx - 1) * (RUNE_SEG_WIDTH + ICON_GAP)
+        local x = (visIdx - 1) * (RUNE_SEG_WIDTH + RUNE_SEG_GAP)
 
         local segBg = CreateFrame("Frame", "CLC_DK2_RuneBg" .. visIdx, runeStrip)
         segBg:SetPoint("TOPLEFT", runeStrip, "TOPLEFT", x, 0)
@@ -445,7 +449,7 @@ function UI:Initialize()
         self.runeCache[visIdx] = { start = 0, duration = 10, ready = true, rType = 1 }
     end
 
-    -- 5. BOTTOM ROW: RUNIC POWER BAR (192px) + STATUS/SPEC BADGE (96px) + CLICKABLE MODE PILL (54px)
+    -- 5. BOTTOM ROW: RUNIC POWER BAR (250px) + STATUS/SPEC BADGE (110px) + CLICKABLE MODE PILL (58px)
     local rpBg = CreateFrame("Frame", "CLC_DK2_RPBg", f)
     rpBg:SetWidth(RP_BAR_WIDTH)
     rpBg:SetHeight(BAR_HEIGHT)
@@ -574,7 +578,7 @@ function UI:Initialize()
     -- Bottom-Right: Time-To-Die (TTD) Badge docked under Status/Mode (hidden in PvP or when uncertain)
     local ttdBox = CreateFrame("Frame", "CLC_DK2_TTDBox", f)
     ttdBox:SetPoint("TOPRIGHT", modePill, "BOTTOMRIGHT", 0, -5)
-    ttdBox:SetWidth(104)
+    ttdBox:SetWidth(116)
     ttdBox:SetHeight(BAR_HEIGHT)
     ttdBox:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -595,7 +599,7 @@ function UI:Initialize()
     -- Bottom-Left: Multi-Purpose Alert Banner (Missing Ghoul / Ghoul CD / Wrong Presence / Missing HoW)
     local alertBanner = CreateFrame("Frame", "CLC_DK2_AlertBanner", f)
     alertBanner:SetPoint("TOPLEFT", rpBg, "BOTTOMLEFT", 0, -5)
-    alertBanner:SetWidth(240)
+    alertBanner:SetWidth(RP_BAR_WIDTH)
     alertBanner:SetHeight(BAR_HEIGHT)
     alertBanner:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -782,7 +786,6 @@ function UI:GetActiveReserveRP()
     if ns.state and ns.state.activeRPReserve ~= nil then
         return ns.state.activeRPReserve
     end
-    -- Clean fallback before Phase 3 Trackers populates ns.state
     if ns.mode == "PVP" then
         return (ns.db and ns.db.pvpRPReserve) or 20
     elseif ns.mode == "TANK" then
@@ -806,12 +809,11 @@ function UI:UpdateRPTick()
         return
     end
 
-    local innerWidth = RP_BAR_WIDTH - 4 -- 188px
+    local innerWidth = RP_BAR_WIDTH - 4 -- 246px
     local ratio = reserve / rpMax
     if ratio > 1 then ratio = 1 end
     local xPos = innerWidth * ratio
 
-    -- Color-code reserve tick by mode (Green = PvE AMS, Crimson = PvP, Gold = Tank)
     local r, g, b = 0.15, 0.95, 0.45
     if ns.mode == "PVP" then
         r, g, b = 1.00, 0.30, 0.45
@@ -848,10 +850,8 @@ function UI:UpdateRunicPower()
     end
 
     if curr >= (maxRP - 15) then
-        -- Near-cap bright surge tint
         self.rpBar:SetStatusBarColor(0.22, 0.86, 1.00, 1)
     elseif reserve > 0 and curr <= reserve then
-        -- Inside reserved AMS/PvP buffer
         self.rpBar:SetStatusBarColor(0.10, 0.46, 0.56, 1)
     else
         self.rpBar:SetStatusBarColor(0.08, 0.62, 0.92, 1)
@@ -913,7 +913,6 @@ function UI:UpdateStatusBadge()
         pct = (hp / hpMax) * 100
     end
 
-    -- AoE Mode indicator takes precedence when active (PvE / Tank)
     local aoeActive = ns.aoeManual or (ns.state and ns.state.aoeMode)
     if aoeActive and mode ~= "PVP" then
         if hasHostile then
@@ -929,7 +928,6 @@ function UI:UpdateStatusBadge()
     end
 
     if mode == "PVP" then
-        -- Highlight Frost Presence stance-dance in PvP clearly
         if pres == "FROST" then
             self.statusBox.text:SetText(format("|cff66ddff%s [FP]|r", shortSpec))
             self.statusBox:SetBackdropColor(0.05, 0.16, 0.26, 0.95)
@@ -970,7 +968,6 @@ function UI:UpdateStatusBadge()
     end
 
     if pct <= 35 then
-        -- Merciless Combat (Frost) / Execute phase cue
         self.statusBox.text:SetText(format("|cffffb326%s %d%%|r", shortSpec, floor(pct)))
         self.statusBox:SetBackdropColor(0.28, 0.14, 0.04, 0.95)
         self.statusBox:SetBackdropBorderColor(1.00, 0.65, 0.15, 1.0)
@@ -1009,7 +1006,6 @@ function UI:UpdateTTD()
         self.ttdBox:SetBackdropColor(0.22, 0.14, 0.04, 0.95)
         self.ttdBox:SetBackdropBorderColor(0.95, 0.68, 0.18, 0.95)
     else
-        -- Below disease refresh cutoff: red warning
         self.ttdBox.text:SetText("|cffff4444TTD " .. label .. "|r")
         self.ttdBox:SetBackdropColor(0.28, 0.05, 0.05, 0.95)
         self.ttdBox:SetBackdropBorderColor(1.00, 0.25, 0.20, 0.95)
@@ -1018,10 +1014,6 @@ function UI:UpdateTTD()
     self.ttdBox:Show()
 end
 
--- Multi-purpose DK alert banner:
---   1. Missing Ghoul (when Master of Ghouls talented): urgent flash when Raise Dead ready, live CD when on CD
---   2. Wrong / Missing Presence (PvE DPS only; never fires on Frost Presence in PvP or Tank)
---   3. Missing Horn of Winter (respects Shaman Strength of Earth Totem)
 function UI:UpdateAlerts()
     if not self.alertBanner or ns.testMode then return end
 
@@ -1033,7 +1025,6 @@ function UI:UpdateAlerts()
     if st and st.needsPet then
         local cd = st.raiseDeadCD or 0
         if cd > 0.5 then
-            -- Raise Dead on cooldown: steady countdown banner (does not flash wildly)
             self.alertBanner.text:SetText(format("|cffffcc66GHOUL DEAD - RAISE IN %ds|r", floor(cd + 0.5)))
             self.alertBanner:SetBackdropColor(0.24, 0.12, 0.04, 0.95)
             self.alertBanner:SetBackdropBorderColor(0.95, 0.58, 0.18, 0.95)
@@ -1066,7 +1057,7 @@ function UI:UpdateAlerts()
         return
     end
 
-    -- 3. Missing Horn of Winter (when in combat/hostile target and no Strength of Earth Totem)
+    -- 3. Missing Horn of Winter (respects Shaman Strength of Earth Totem)
     if st and st.needsHornOfWinter then
         self.alertBanner.text:SetText("|cffffe066MISSING HORN OF WINTER|r")
         self.alertBanner:SetBackdropColor(0.22, 0.16, 0.04, 0.95)
@@ -1335,7 +1326,7 @@ function UI:ClearAllSlots()
     for i = 1, 3 do
         self:SetPrioritySlot(i, nil)
     end
-    for i = 1, 12 do
+    for i = 1, NUM_SLOTS do
         self:SetTrackerSlot(i, nil)
     end
 end
@@ -1360,7 +1351,7 @@ function UI:TickFlash(elapsed)
     for i = 1, 3 do
         updateGlow(self.priorityButtons[i])
     end
-    for i = 1, 12 do
+    for i = 1, NUM_SLOTS do
         updateGlow(self.trackerButtons[i])
     end
     updateGlow(self.statusBox)
@@ -1393,11 +1384,11 @@ end
 
 local function PreviewRuneStrip(self)
     local sample = {
-        { rType = 4, ready = true,  frac = 1.0, text = "D" },   -- Death Rune ready
+        { rType = 4, ready = true,  frac = 1.0,  text = "D" },   -- Death Rune ready
         { rType = 1, ready = false, frac = 0.62, text = "3.8" }, -- Blood recharging
-        { rType = 3, ready = true,  frac = 1.0, text = "F" },   -- Frost ready
+        { rType = 3, ready = true,  frac = 1.0,  text = "F" },   -- Frost ready
         { rType = 3, ready = false, frac = 0.35, text = "6.5" }, -- Frost recharging
-        { rType = 2, ready = true,  frac = 1.0, text = "U" },   -- Unholy ready
+        { rType = 2, ready = true,  frac = 1.0,  text = "U" },   -- Unholy ready
         { rType = 2, ready = false, frac = 0.80, text = "2.0" }, -- Unholy nearly ready
     }
     for i = 1, 6 do
@@ -1461,23 +1452,29 @@ function UI:SetTestMode(enabled)
     self.rpReserveShade:Show()
 
     if mode == "PVP" then
-        self:SetPrioritySlot(1, ns:GetSpellIcon(45524), "READY", 0, 0, "COI") -- Chains of Ice
-        self:SetPrioritySlot(2, ns:GetSpellIcon(55090), nil, 0, 0, "SS")     -- Scourge Strike
-        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), "PROC", 0, 0, "DC")  -- Death Coil
+        self:SetPrioritySlot(1, ns:GetSpellIcon(45524), "READY", 0, 0, "COI")
+        self:SetPrioritySlot(2, ns:GetSpellIcon(55090), nil, 0, 0, "SS")
+        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), "PROC", 0, 0, "DC")
 
+        -- Left 4x2 (Slots 1-8)
         self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 11.2, 0, true, nil)       -- Frost Fever
         self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 11.2, 0, true, nil)       -- Blood Plague
         self:SetTrackerSlot(3, ns:GetSpellIcon(47528), 0, 0, true, "URGENT")     -- Mind Freeze
         self:SetTrackerSlot(4, ns:GetSpellIcon(47476), 18.0, 0, false, nil)      -- Strangulate
         self:SetTrackerSlot(5, ns:GetSpellIcon(49576), 0, 0, true, nil)          -- Death Grip
         self:SetTrackerSlot(6, ns:GetSpellIcon(47481), 0, 0, true, nil)          -- Gnaw
+        self:SetTrackerSlot(7, ns:GetSpellIcon(45524), 6.2, 0, true, nil)        -- Chains of Ice
+        self:SetTrackerSlot(8, ns:GetSpellIcon(49158), 0, 0, true, nil)          -- Corpse Explosion
 
-        self:SetTrackerSlot(7, ns:GetSpellIcon(49222), 210, 3, true, nil)        -- Bone Shield
-        self:SetTrackerSlot(8, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")    -- AMS
-        self:SetTrackerSlot(9, ns:GetSpellIcon(48792), 42.0, 0, false, nil)      -- IBF
-        self:SetTrackerSlot(10, ns:GetSpellIcon(49039), 0, 0, true, nil)         -- Lichborne
-        self:SetTrackerSlot(11, ns:GetSpellIcon(49206), 0, 0, true, "PROC")      -- Gargoyle
-        self:SetTrackerSlot(12, ns:GetSpellIcon(42292), 0, 0, true, nil)         -- PvP Trinket
+        -- Right 4x2 (Slots 9-16)
+        self:SetTrackerSlot(9,  ns:GetSpellIcon(49222), 210, 3, true, nil)       -- Bone Shield
+        self:SetTrackerSlot(10, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")   -- AMS
+        self:SetTrackerSlot(11, ns:GetSpellIcon(48792), 42.0, 0, false, nil)     -- IBF
+        self:SetTrackerSlot(12, ns:GetSpellIcon(49039), 0, 0, true, nil)         -- Lichborne
+        self:SetTrackerSlot(13, ns:GetSpellIcon(49206), 0, 0, true, "PROC")      -- Gargoyle
+        self:SetTrackerSlot(14, ns:GetSpellIcon(42292), 0, 0, true, nil)         -- PvP Trinket
+        self:SetTrackerSlot(15, ns:GetSpellIcon(48743), 0, 0, true, nil)         -- Death Pact
+        self:SetTrackerSlot(16, ns:GetSpellIcon(47568), 110, 0, false, nil)      -- ERW
 
         self.statusBox.text:SetText("|cff66ddffUH [FP]|r")
         self.statusBox:SetBackdropColor(0.05, 0.16, 0.26, 0.95)
@@ -1494,23 +1491,29 @@ function UI:SetTestMode(enabled)
         self.alertBanner:Show()
 
     elseif mode == "TANK" then
-        self:SetPrioritySlot(1, ns:GetSpellIcon(56815), "PROC", 0, 0, "RS")  -- Rune Strike
-        self:SetPrioritySlot(2, ns:GetSpellIcon(49998), "READY", 0, 0, "DS") -- Death Strike
-        self:SetPrioritySlot(3, ns:GetSpellIcon(55050), nil, 0, 0, "HS")     -- Heart Strike
+        self:SetPrioritySlot(1, ns:GetSpellIcon(56815), "PROC", 0, 0, "RS")
+        self:SetPrioritySlot(2, ns:GetSpellIcon(49998), "READY", 0, 0, "DS")
+        self:SetPrioritySlot(3, ns:GetSpellIcon(55050), nil, 0, 0, "HS")
 
+        -- Left 4x2 (Slots 1-8)
         self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 14.2, 0, true, nil)       -- Frost Fever
         self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 14.2, 0, true, nil)       -- Blood Plague
         self:SetTrackerSlot(3, ns:GetSpellIcon(64859), 6.4, 0, true, nil)        -- Blade Barrier
         self:SetTrackerSlot(4, ns:GetSpellIcon(56815), 0, 0, true, "PROC")       -- Rune Strike
         self:SetTrackerSlot(5, ns:GetSpellIcon(56222), 0, 0, true, nil)          -- Dark Command
         self:SetTrackerSlot(6, ns:GetSpellIcon(47528), 0, 0, true, nil)          -- Mind Freeze
+        self:SetTrackerSlot(7, ns:GetSpellIcon(43265), 7.5, 0, false, nil)       -- Death and Decay
+        self:SetTrackerSlot(8, ns:GetSpellIcon(49576), 0, 0, true, nil)          -- Death Grip
 
-        self:SetTrackerSlot(7, ns:GetSpellIcon(55233), 0, 0, true, nil)          -- Vampiric Blood
-        self:SetTrackerSlot(8, ns:GetSpellIcon(48982), 0, 0, true, nil)          -- Rune Tap
-        self:SetTrackerSlot(9, ns:GetSpellIcon(48792), 34.0, 0, false, nil)      -- IBF
-        self:SetTrackerSlot(10, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")   -- AMS
-        self:SetTrackerSlot(11, ns:GetSpellIcon(48743), 0, 0, true, nil)         -- Death Pact
-        self:SetTrackerSlot(12, ns:GetSpellIcon(53762), 0, 3, true, nil)         -- Indestructible
+        -- Right 4x2 (Slots 9-16)
+        self:SetTrackerSlot(9,  ns:GetSpellIcon(55233), 0, 0, true, nil)         -- Vampiric Blood
+        self:SetTrackerSlot(10, ns:GetSpellIcon(48982), 0, 0, true, nil)         -- Rune Tap
+        self:SetTrackerSlot(11, ns:GetSpellIcon(48792), 34.0, 0, false, nil)     -- IBF
+        self:SetTrackerSlot(12, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")   -- AMS
+        self:SetTrackerSlot(13, ns:GetSpellIcon(48743), 0, 0, true, nil)         -- Death Pact
+        self:SetTrackerSlot(14, ns:GetSpellIcon(42650), 0, 0, true, nil)         -- Army of the Dead
+        self:SetTrackerSlot(15, ns:GetSpellIcon(47568), 0, 0, true, nil)         -- Trinket/ERW
+        self:SetTrackerSlot(16, ns:GetSpellIcon(53762), 0, 3, true, nil)         -- Indestructible
 
         self.statusBox.text:SetText("|cff66ccffBLD 64%|r")
         self.statusBox:SetBackdropColor(0.06, 0.14, 0.22, 0.95)
@@ -1521,23 +1524,29 @@ function UI:SetTestMode(enabled)
         self.alertBanner:Hide()
 
     elseif spec == "FROST" then
-        self:SetPrioritySlot(1, ns:GetSpellIcon(49143), "PROC", 0, 0, "FS")  -- Frost Strike (KM)
-        self:SetPrioritySlot(2, ns:GetSpellIcon(49020), "READY", 0, 0, "OB") -- Obliterate
-        self:SetPrioritySlot(3, ns:GetSpellIcon(49184), "PROC", 0, 0, "HB")  -- Howling Blast (Rime)
+        self:SetPrioritySlot(1, ns:GetSpellIcon(49143), "PROC", 0, 0, "FS")
+        self:SetPrioritySlot(2, ns:GetSpellIcon(49020), "READY", 0, 0, "OB")
+        self:SetPrioritySlot(3, ns:GetSpellIcon(49184), "PROC", 0, 0, "HB")
 
-        self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 9.4, 0, true, nil)
-        self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 9.4, 0, true, nil)
-        self:SetTrackerSlot(3, ns:GetSpellIcon(51124), 12.0, 0, true, "PROC")     -- Killing Machine
-        self:SetTrackerSlot(4, ns:GetSpellIcon(59052), 8.2, 0, true, "PROC")      -- Rime
-        self:SetTrackerSlot(5, ns:GetSpellIcon(47528), 0, 0, true, nil)           -- Mind Freeze
-        self:SetTrackerSlot(6, nil)
+        -- Left 4x2 (Slots 1-8)
+        self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 9.4, 0, true, nil)        -- Frost Fever
+        self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 9.4, 0, true, nil)        -- Blood Plague
+        self:SetTrackerSlot(3, ns:GetSpellIcon(51124), 12.0, 0, true, "PROC")    -- Killing Machine
+        self:SetTrackerSlot(4, ns:GetSpellIcon(59052), 8.2, 0, true, "PROC")     -- Rime
+        self:SetTrackerSlot(5, ns:GetSpellIcon(49184), 0, 0, true, nil)          -- Howling Blast
+        self:SetTrackerSlot(6, ns:GetSpellIcon(47528), 0, 0, true, nil)          -- Mind Freeze
+        self:SetTrackerSlot(7, nil)
+        self:SetTrackerSlot(8, nil)
 
-        self:SetTrackerSlot(7, ns:GetSpellIcon(51271), 0, 0, true, "READY")       -- Unbreakable Armor
-        self:SetTrackerSlot(8, ns:GetSpellIcon(45529), 0, 0, true, nil)           -- Blood Tap
-        self:SetTrackerSlot(9, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")     -- AMS
-        self:SetTrackerSlot(10, ns:GetSpellIcon(57330), 84.0, 0, true, nil)       -- Horn of Winter
-        self:SetTrackerSlot(11, ns:GetSpellIcon(54758), 14.0, 0, false, nil)      -- Eng Gloves
-        self:SetTrackerSlot(12, ns:GetSpellIcon(53908), 0, 4, true, nil)          -- Potion of Speed
+        -- Right 4x2 (Slots 9-16)
+        self:SetTrackerSlot(9,  ns:GetSpellIcon(51271), 0, 0, true, "READY")     -- Unbreakable Armor
+        self:SetTrackerSlot(10, ns:GetSpellIcon(45529), 0, 0, true, nil)         -- Blood Tap
+        self:SetTrackerSlot(11, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")   -- AMS
+        self:SetTrackerSlot(12, ns:GetSpellIcon(57330), 84.0, 0, true, nil)      -- Horn of Winter
+        self:SetTrackerSlot(13, ns:GetSpellIcon(42650), 0, 0, true, nil)         -- Army of the Dead
+        self:SetTrackerSlot(14, ns:GetSpellIcon(47568), 0, 0, true, nil)         -- ERW
+        self:SetTrackerSlot(15, ns:GetSpellIcon(54758), 14.0, 0, false, nil)     -- Eng Gloves
+        self:SetTrackerSlot(16, ns:GetSpellIcon(53908), 0, 4, true, nil)         -- Potion of Speed
 
         self.statusBox.text:SetText("|cffffb326FRST 31%|r")
         self.statusBox:SetBackdropColor(0.28, 0.14, 0.04, 0.95)
@@ -1551,23 +1560,29 @@ function UI:SetTestMode(enabled)
         self.alertBanner:Show()
 
     elseif spec == "BLOOD" then
-        self:SetPrioritySlot(1, ns:GetSpellIcon(55050), "READY", 0, 0, "HS") -- Heart Strike
-        self:SetPrioritySlot(2, ns:GetSpellIcon(49998), nil, 0, 0, "DS")     -- Death Strike
-        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), nil, 0, 0, "DC")     -- Death Coil
+        self:SetPrioritySlot(1, ns:GetSpellIcon(55050), "READY", 0, 0, "HS")
+        self:SetPrioritySlot(2, ns:GetSpellIcon(49998), nil, 0, 0, "DS")
+        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), nil, 0, 0, "DC")
 
-        self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 11.0, 0, true, nil)
-        self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 11.0, 0, true, nil)
-        self:SetTrackerSlot(3, ns:GetSpellIcon(49016), 0, 0, true, "READY")       -- Hysteria
-        self:SetTrackerSlot(4, ns:GetSpellIcon(49028), 32.0, 0, false, nil)       -- DRW
-        self:SetTrackerSlot(5, ns:GetSpellIcon(47528), 0, 0, true, nil)
-        self:SetTrackerSlot(6, nil)
+        -- Left 4x2 (Slots 1-8)
+        self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 11.0, 0, true, nil)       -- Frost Fever
+        self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 11.0, 0, true, nil)       -- Blood Plague
+        self:SetTrackerSlot(3, ns:GetSpellIcon(49016), 0, 0, true, "READY")      -- Hysteria
+        self:SetTrackerSlot(4, ns:GetSpellIcon(49028), 32.0, 0, false, nil)      -- DRW
+        self:SetTrackerSlot(5, ns:GetSpellIcon(43265), 0, 0, true, nil)          -- Death and Decay
+        self:SetTrackerSlot(6, ns:GetSpellIcon(47528), 0, 0, true, nil)          -- Mind Freeze
+        self:SetTrackerSlot(7, nil)
+        self:SetTrackerSlot(8, nil)
 
-        self:SetTrackerSlot(7, ns:GetSpellIcon(53365), 10.5, 0, true, "PROC")     -- Unholy Strength
-        self:SetTrackerSlot(8, ns:GetSpellIcon(47568), 0, 0, true, nil)           -- ERW
-        self:SetTrackerSlot(9, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")     -- AMS
-        self:SetTrackerSlot(10, ns:GetSpellIcon(57330), 95.0, 0, true, nil)       -- HoW
-        self:SetTrackerSlot(11, ns:GetSpellIcon(54758), 0, 0, true, nil)          -- Eng Gloves
-        self:SetTrackerSlot(12, ns:GetSpellIcon(53908), 0, 5, true, nil)          -- Potion of Speed
+        -- Right 4x2 (Slots 9-16)
+        self:SetTrackerSlot(9,  ns:GetSpellIcon(53365), 10.5, 0, true, "PROC")   -- Unholy Strength
+        self:SetTrackerSlot(10, ns:GetSpellIcon(47568), 0, 0, true, nil)         -- ERW
+        self:SetTrackerSlot(11, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")   -- AMS
+        self:SetTrackerSlot(12, ns:GetSpellIcon(57330), 95.0, 0, true, nil)      -- HoW
+        self:SetTrackerSlot(13, ns:GetSpellIcon(42650), 0, 0, true, nil)         -- Army of the Dead
+        self:SetTrackerSlot(14, ns:GetSpellIcon(53365), 0, 0, true, nil)         -- Trinket 1
+        self:SetTrackerSlot(15, ns:GetSpellIcon(54758), 0, 0, true, nil)         -- Eng Gloves
+        self:SetTrackerSlot(16, ns:GetSpellIcon(53908), 0, 5, true, nil)         -- Potion of Speed
 
         self.statusBox.text:SetText("|cffccccccBLD 58%|r")
         self.statusBox:SetBackdropColor(0.10, 0.08, 0.10, 0.95)
@@ -1578,23 +1593,29 @@ function UI:SetTestMode(enabled)
         self.alertBanner:Hide()
 
     else -- UNHOLY PvE
-        self:SetPrioritySlot(1, ns:GetSpellIcon(55090), "READY", 0, 0, "SS") -- Scourge Strike
-        self:SetPrioritySlot(2, ns:GetSpellIcon(50842), "URGENT", 0, 0, "PST") -- Pestilence
-        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), nil, 0, 0, "DC")     -- Death Coil
+        self:SetPrioritySlot(1, ns:GetSpellIcon(55090), "READY", 0, 0, "SS")
+        self:SetPrioritySlot(2, ns:GetSpellIcon(50842), "URGENT", 0, 0, "PST")
+        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), nil, 0, 0, "DC")
 
-        self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 3.1, 0, true, "URGENT")    -- Frost Fever
-        self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 3.1, 0, true, "URGENT")    -- Blood Plague
-        self:SetTrackerSlot(3, ns:GetSpellIcon(66803), 14.5, 0, true, nil)        -- Desolation
-        self:SetTrackerSlot(4, ns:GetSpellIcon(49222), 180, 3, true, nil)         -- Bone Shield
-        self:SetTrackerSlot(5, ns:GetSpellIcon(47528), 0, 0, true, nil)           -- Mind Freeze
-        self:SetTrackerSlot(6, nil)
+        -- Left 4x2 (Slots 1-8)
+        self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 3.1, 0, true, "URGENT")   -- Frost Fever
+        self:SetTrackerSlot(2, ns:GetSpellIcon(55078), 3.1, 0, true, "URGENT")   -- Blood Plague
+        self:SetTrackerSlot(3, ns:GetSpellIcon(66803), 14.5, 0, true, nil)       -- Desolation
+        self:SetTrackerSlot(4, ns:GetSpellIcon(49222), 180, 3, true, nil)        -- Bone Shield
+        self:SetTrackerSlot(5, ns:GetSpellIcon(43265), 6.2, 0, false, nil)       -- Death and Decay
+        self:SetTrackerSlot(6, ns:GetSpellIcon(47528), 0, 0, true, nil)          -- Mind Freeze
+        self:SetTrackerSlot(7, nil)
+        self:SetTrackerSlot(8, nil)
 
-        self:SetTrackerSlot(7, ns:GetSpellIcon(49206), 0, 0, true, "PROC")        -- Gargoyle (Snapshot!)
-        self:SetTrackerSlot(8, ns:GetSpellIcon(53365), 11.4, 0, true, "PROC")     -- Unholy Strength
-        self:SetTrackerSlot(9, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")     -- AMS
-        self:SetTrackerSlot(10, ns:GetSpellIcon(57330), 72.0, 0, true, nil)       -- HoW
-        self:SetTrackerSlot(11, ns:GetSpellIcon(54758), 0, 0, true, "READY")      -- Eng Gloves
-        self:SetTrackerSlot(12, ns:GetSpellIcon(53908), 0, 4, true, nil)          -- Potion of Speed
+        -- Right 4x2 (Slots 9-16)
+        self:SetTrackerSlot(9,  ns:GetSpellIcon(49206), 0, 0, true, "PROC")      -- Gargoyle (Snapshot!)
+        self:SetTrackerSlot(10, ns:GetSpellIcon(53365), 11.4, 0, true, "PROC")   -- Unholy Strength
+        self:SetTrackerSlot(11, ns:GetSpellIcon(48707), 0, 0, true, "DEFENSE")   -- AMS
+        self:SetTrackerSlot(12, ns:GetSpellIcon(57330), 72.0, 0, true, nil)      -- HoW
+        self:SetTrackerSlot(13, ns:GetSpellIcon(42650), 0, 0, true, nil)         -- Army of the Dead
+        self:SetTrackerSlot(14, ns:GetSpellIcon(47568), 0, 0, true, nil)         -- ERW
+        self:SetTrackerSlot(15, ns:GetSpellIcon(54758), 0, 0, true, "READY")     -- Eng Gloves
+        self:SetTrackerSlot(16, ns:GetSpellIcon(53908), 0, 4, true, nil)         -- Potion of Speed
 
         self.statusBox.text:SetText("|cffccccccUH 62%|r")
         self.statusBox:SetBackdropColor(0.10, 0.08, 0.10, 0.95)
