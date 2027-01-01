@@ -2,12 +2,12 @@
 
 # CLC DK2
 
-**Version:** 1.0.0  
+**Version:** 1.0.1  
 **Game Version:** World of Warcraft: Wrath of the Lich King (3.3.5a / Interface `30300`)  
 **Author:** Copper  
 **Credits:** Based on the original `CLC_DK` addon by **Nu7a (Threk)**
 
-**CLC DK2** is a lightweight, Death Knight-only HUD for WoW 3.3.5a featuring a predictive 6-rune priority queue, 12 configurable tracker slots per profile, automatic **PvE DPS / Tanking / PvP** mode switching, cooldown-aware Runic Power banking, a docked 6-rune strip, a target cast bar with target-of-target alerts, and Heroism/Bloodlust-adjusted Time-To-Die (TTD) tracking.
+**CLC DK2** is a lightweight, Death Knight-only HUD for WoW 3.3.5a featuring a predictive 6-rune priority queue, 16 configurable tracker slots per profile (`4x2` grids on each side) with full DK spellbook and custom Spell ID support, automatic **PvE DPS / Tanking / PvP** mode switching, cooldown-aware Runic Power banking, a docked 6-rune strip, a target cast bar with target-of-target alerts, and Heroism/Bloodlust-adjusted Time-To-Die (TTD) tracking.
 
 The addon stays completely dormant on all non-Death Knight characters.
 
@@ -19,7 +19,7 @@ The addon stays completely dormant on all non-Death Knight characters.
 
 ### Option 1: Download from Releases (Recommended)
 1. Open the **Releases** section on the right side of the GitHub repository.
-2. Download the latest release `.zip` archive (for example, `CLC_DK2_1-0-0.zip`).
+2. Download the latest release `.zip` archive (for example, `CLC_DK2_1-0-1.zip`).
 3. Extract the archive into your WoW AddOns folder:
    ```text
    World of Warcraft/Interface/AddOns/
@@ -88,9 +88,20 @@ Stop getting caught with `0 RP` right before a raid soak or PvP burst window:
 ### Automatic CLEU Multi-Target AoE Mode
 Watches your own `Pestilence`, `Blood Boil`, `Death and Decay`, `Howling Blast`, and `Heart Strike` combat log events. Hitting **3 or more unique targets** within 4.5 seconds automatically activates spec- and tank-appropriate AoE rotations (never triggers in PvP). You can also toggle AoE manually at any time with `/clcdk2 aoe`.
 
-### HUD Widgets, 12-Slot Trackers & Smart Alerts
+### Widened 16-Slot HUD, Full DK Spellbook & Custom Spell ID Trackers
+* **16 Configurable Tracker Slots per Profile (`4x2` Left + `4x2` Right):** Expanded `442px` HUD with 8 left slots (Slots `1-8`) and 8 right slots (Slots `9-16`) across five independent profiles (`Unholy`, `Frost`, `Blood`, `Tanking`, `PvP`), with automatic SavedVariables migration from v1.0.0 so existing right-side icons stay in place.
+* **Complete 3.3.5a Death Knight Catalog (80 Built-In Trackers, Sorted A-Z):** Every category and ability dropdown is sorted alphabetically across 10 categories:
+  * **Defensives & Survival:** AMS, AMZ, Blade Barrier, Bone Shield, Death Pact, Icebound Fortitude, Lichborne, Rune Tap, Vampiric Blood.
+  * **Diseases & Debuffs:** Blood Plague, Chains of Ice, Desecration, Ebon Plague / Crypt Fever, Frost Fever, Mark of Blood (debuff + CD), Razorice (Frost Vulnerability stacks), Unholy Blight.
+  * **Ghoul & Pet:** Ghoul Frenzy, Ghoul Huddle, Ghoul Leap, Gnaw, Living Ghoul Status.
+  * **Interrupts & Utility:** Dark Command, Death Gate, Death Grip, Hungering Cold, Mind Freeze, Path of Frost, Raise Ally, Strangulate.
+  * **Major Cooldowns:** Army of the Dead, Blood Tap, Dancing Rune Weapon, Empower Rune Weapon, Hysteria, Raise Dead (CD), Summon Gargoyle, Unbreakable Armor.
+  * **Presences:** Active Presence (Auto) plus individual Blood, Frost, and Unholy Presence trackers.
+  * **Rotational & Rune Abilities:** Blood Boil, Blood Strike, Corpse Explosion, Death and Decay, Death Coil, Death Strike, Frost Strike, Heart Strike, Howling Blast, Icy Touch, Obliterate, Pestilence, Plague Strike, Rune Strike, Scourge Strike.
+  * **Self Buffs & Procs:** Abomination's Might, Cinderglacier, Desolation, Horn of Winter / Strength of Earth, Icy Talons, Improved Icy Talons, Killing Machine, Rime (Freezing Fog), Scent of Blood, T10 Blood Armor (4pc Tank), T10 DPS Advantage (4pc), Unholy Strength (Fallen Crusader).
+  * **Smart Adaptive Slots & Items:** `Auto Spec Tank CD`, `Auto Spec Tank Tool`, `Auto PvP CC`, `Auto PvP Survival`, `Auto PvP Burst`, Engineering Gloves, Combat Potions, PvP Trinket / Every Man, Trinket 1 & 2, and Racial Cooldown.
+* **Custom Spell IDs Tab (`Custom`):** Add any 3.3.5a Spell ID (such as trinket procs like *Deathbringer's Will*, *Sharpened Twilight Scale*, *Death's Verdict*, or *Sigil of Virulence*), preview the real icon and localized spell name live before saving, assign which dropdown category it appears in (automatically merged in alphabetical order), and choose its tracking mode (`Auto`, `Player Buff`, `Target Debuff - You`, `Target Debuff - Any`, or `Spell Cooldown Only`).
 * **Docked 6-Rune Strip:** Toggleable 6-segment rune bar displayed in standard visual order (**Blood, Blood, Frost, Frost, Unholy, Unholy**) with live Death Rune recoloring and smooth per-frame recharge timers.
-* **12 Configurable Tracker Slots per Profile:** Five independent 12-slot profiles (`Unholy`, `Frost`, `Blood`, `Tanking`, `PvP`) with 46 tracker options across 7 categories, including **Smart Adaptive Slots** (`Auto Spec Tank CD`, `Auto Spec Tank Tool`, `Auto PvP CC`, `Auto PvP Survival`, `Auto PvP Burst`, and `PvP Trinket / Every Man`).
 * **Specialized Tracker Glows:**
   * **Summon Gargoyle Snapshot Glow:** Pulses orange when off CD (`>= 60 RP`) with **Unholy Strength** (Fallen Crusader) and a Haste buff (Hyperspeed, Heroism/Bloodlust, Potion of Speed, or Berserking) active.
   * **Mind Freeze & Strangulate Interrupt Glow:** Flashes urgent red whenever your target is casting an interruptible spell.
@@ -115,14 +126,14 @@ Watches your own `Pestilence`, `Blood Boil`, `Death and Decay`, `Howling Blast`,
 
 ## Configuration & Slash Commands
 
-Open the 6-tab configuration window (`General`, `Unholy`, `Frost`, `Blood`, `Tanking`, `PvP`) via:
+Open the 7-tab configuration window (`General`, `Unholy`, `Frost`, `Blood`, `Tanking`, `PvP`, `Custom`) via:
 * **Death Coil Minimap Button:** Left-click for Config | Right-click to Lock/Unlock HUD | Drag to reposition.
 * **Blizzard Menu:** `Esc -> Interface -> AddOns -> CLC DK2`
 * **Slash Commands:** `/clcdk2` or `/clcd2`
 
 | Command | Description |
 | :--- | :--- |
-| `/clcdk2 config [tab]` | Open the configuration window (optional tab: `general`, `unholy`, `frost`, `blood`, `tank`, `pvp`) |
+| `/clcdk2 config [tab]` | Open the configuration window (optional tab: `general`, `unholy`, `frost`, `blood`, `tank`, `pvp`, `custom`) |
 | `/clcdk2 mode <auto\|pve\|pvp\|tank>` | Set or inspect active combat mode |
 | `/clcdk2 ams <smart\|boss\|always\|off>` | Configure PvE Anti-Magic Shell RP reserve (no argument toggles `SMART` / `OFF`) |
 | `/clcdk2 aoe` | Toggle manual AoE mode on or off |
@@ -132,12 +143,19 @@ Open the 6-tab configuration window (`General`, `Unholy`, `Frost`, `Blood`, `Tan
 | `/clcdk2 vis <always\|combat\|target>` | Set HUD visibility rule |
 | `/clcdk2 minimap` | Show or hide the Death Coil minimap button |
 | `/clcdk2 spec` | Print detected spec, talent points, presence, mode, and glyphs |
-| `/clcdk2 debug` | Print a live diagnostic snapshot of mode, resilience, RP reserve, TTD, and queue reasoning |
+| `/clcdk2 debug` | Print a live diagnostic snapshot of mode, resilience, RP reserve, TTD, custom IDs, and queue reasoning |
 | `/clcdk2 reset` | Reset HUD position and scale to default |
 
 ---
 
 ## Changelog
+
+### v1.0.1
+* Expanded tracker grids from 12 slots (`3x2`) to **16 slots (`4x2` left + `4x2` right)** per profile and widened the HUD to `442px` (rescaling the 6-rune strip, Runic Power bar, Status/Mode row, Target Cast Bar, Alert Banner, and TTD badge to match).
+* Added automatic v1.0.0 -> v1.0.1 SavedVariables migration so existing Left Grid slots (`1-6`) stay put and old Right Grid slots (`7-12`) shift cleanly to slots `9-14`.
+* Expanded built-in Death Knight tracking from 46 to **80 tracker keys across 10 alphabetically sorted categories**, covering every 3.3.5a DK spellbook ability (including **Army of the Dead**, **Death and Decay**, **Howling Blast**, **Corpse Explosion**, **Mark of Blood**, **Raise Ally**, **Raise Dead CD**, **Path of Frost**, **Death Gate**, all rotational strikes, Ghoul **Leap/Huddle**, **Active Presence**, and Runeforge/Talent/T10 procs).
+* Added the **Custom Spell IDs** (`Custom`) configuration tab (`/clcdk2 config custom`) with live `GetSpellInfo` icon/name preview, target category selection, 5 tracking modes (`Auto`, `Buff`, `My Debuff`, `Any Debuff`, `Cooldown`), scrollable management list, and safe slot cleanup on removal.
+* Enforced strict **A-Z alphabetical sorting** across all category menus, built-in abilities, and merged custom Spell IDs.
 
 ### v1.0.0
 * Initial release of **CLC DK2** for World of Warcraft 3.3.5a (`30300`).
