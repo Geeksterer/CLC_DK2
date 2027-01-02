@@ -19,7 +19,12 @@ local tinsert = table.insert
 local tsort = table.sort
 local strlower = string.lower
 local strmatch = string.match
+local strfind = string.find
+local gmatch = string.gmatch
+local strtrim = strtrim
+local type = type
 local GetSpellInfo = GetSpellInfo
+local GetInventoryItemTexture = GetInventoryItemTexture
 
 local NUM_SLOTS = ns.NUM_TRACKER_SLOTS or 16
 local QUESTION_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -265,6 +270,31 @@ local function GetOptionLabel(list, key)
     return tostring(key or "")
 end
 
+-- Category filter list for the Searchable Tracker Picker (All Categories + sorted categories)
+local PICKER_CATEGORY_OPTIONS = {
+    { key = "ALL", label = "All Categories" },
+}
+for _, cat in ipairs(TRACKER_CATEGORIES) do
+    tinsert(PICKER_CATEGORY_OPTIONS, { key = cat.id, label = cat.label })
+end
+
+-- Fallback spell IDs for tracker keys whose key name differs from ns.Spells
+local TRACKER_ICON_SPELL_IDS = {
+    RIME              = 59052,
+    PET               = 46584,
+    RAISE_DEAD_CD     = 46584,
+    ACTIVE_PRESENCE   = 48266,
+    ENG_GLOVES        = 54758,
+    POTION            = 53908,
+    PVP_TRINKET       = 42292,
+    RACIAL            = 20572,
+    SPEC_TANK_CD      = 55233,
+    SPEC_TANK_UTILITY = 48982,
+    PVP_CC            = 47481,
+    PVP_SURVIVAL      = 49039,
+    PVP_BURST         = 49206,
+}
+
 -- Resolve display label for any tracker key (including dynamic CUSTOM_<spellID>)
 local function GetTrackerDisplayLabel(key)
     if not key or key == "NONE" then
@@ -284,46 +314,112 @@ local function GetTrackerDisplayLabel(key)
     return tostring(key)
 end
 
--- Build merged, strictly alphabetically sorted item list for a category submenu (built-in + custom spells)
-local function BuildMergedCategoryItems(cat)
-    local merged = {}
-    for _, item in ipairs(cat.items) do
-        tinsert(merged, {
-            key = item.key,
-            label = item.label,
-            sortKey = strlower(item.label),
-            isCustom = false,
-        })
+-- Resolve crisp preview icon for any tracker key (built-in, dynamic slot, or CUSTOM_<spellID>)
+local function GetTrackerDisplayIcon(key)
+    if not key or key == "NONE" then
+        return nil
     end
 
-    local customMap = ns.db and ns.db.customTrackers
-    if customMap then
-        for idKey, cfg in pairs(customMap) do
-            if type(cfg) == "table" and (cfg.category or "BUFFS") == cat.id then
-                local idNum = tonumber(cfg.id or idKey)
-                if idNum then
-                    local liveName = GetSpellInfo(idNum)
-                    local dispName = (liveName and liveName ~= "") and liveName or (cfg.name or ("Spell " .. idNum))
-                    local fullLabel = dispName .. " [" .. idNum .. "]"
-                    tinsert(merged, {
-                        key = "CUSTOM_" .. idNum,
-                        label = fullLabel,
-                        sortKey = strlower(dispName),
-                        isCustom = true,
+    local customID = strmatch(key, "^CUSTOM_(%d+)$")
+    if customID then
+        local _, _, icon = GetSpellInfo(tonumber(customID))
+        return icon or QUESTION_ICON
+    end
+
+    if key == "TRINKET_1" then
+        return (GetInventoryItemTexture and GetInventoryItemTexture("player", 13)) or QUESTION_ICON
+    elseif key == "TRINKET_2" then
+        return (GetInventoryItemTexture and GetInventoryItemTexture("player", 14)) or QUESTION_ICON
+    end
+
+    if ns.Spells and ns.Spells[key] and ns.Spells[key].icon then
+        return ns.Spells[key].icon
+    end
+
+    local fallbackID = TRACKER_ICON_SPELL_IDS[key]
+    if fallbackID then
+        local _, _, icon = GetSpellInfo(fallbackID)
+        return icon or QUESTION_ICON
+    end
+
+    return QUESTION_ICON
+end
+
+-- Build filtered, strictly A-Z sorted list of built-in + custom trackers for the Searchable Picker
+local function BuildFilteredPickerItems(queryText, categoryFilter)
+    local results = {}
+    local tokens = {}
+    local q = strlower(strtrim(queryText or ""))
+    if q ~= "" then
+        for tok in gmatch(q, "%S+") do
+            tinsert(tokens, tok)
+        end
+    end
+
+    local function MatchesTokens(haystack)
+        if #tokens == 0 then return true end
+        for i = 1, #tokens do
+            if not strfind(haystack, tokens[i], 1, true) then
+                return false
+            end
+        end
+        return true
+    end
+
+    for _, cat in ipairs(TRACKER_CATEGORIES) do
+        if not categoryFilter or categoryFilter == "ALL" or categoryFilter == cat.id then
+            local catLow = strlower(cat.label)
+            for _, item in ipairs(cat.items) do
+                local hay = strlower(item.label) .. " " .. catLow .. " " .. strlower(item.key)
+                if MatchesTokens(hay) then
+                    tinsert(results, {
+                        key = item.key,
+                        label = item.label,
+                        catLabel = cat.label,
+                        sortKey = strlower(item.label),
+                        isCustom = false,
                     })
                 end
             end
         end
     end
 
-    tsort(merged, function(a, b)
+    local customMap = ns.db and ns.db.customTrackers
+    if customMap then
+        for idKey, cfg in pairs(customMap) do
+            if type(cfg) == "table" then
+                local catId = cfg.category or "BUFFS"
+                if not categoryFilter or categoryFilter == "ALL" or categoryFilter == catId then
+                    local idNum = tonumber(cfg.id or idKey)
+                    if idNum then
+                        local liveName = GetSpellInfo(idNum)
+                        local dispName = (liveName and liveName ~= "") and liveName or (cfg.name or ("Spell " .. idNum))
+                        local fullLabel = dispName .. " [" .. idNum .. "]"
+                        local catLabel = CATEGORY_LABELS[catId] or catId
+                        local hay = strlower(fullLabel) .. " " .. strlower(catLabel) .. " custom " .. tostring(idNum)
+                        if MatchesTokens(hay) then
+                            tinsert(results, {
+                                key = "CUSTOM_" .. idNum,
+                                label = fullLabel,
+                                catLabel = catLabel,
+                                sortKey = strlower(dispName),
+                                isCustom = true,
+                            })
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    tsort(results, function(a, b)
         if a.sortKey == b.sortKey then
             return strlower(a.label) < strlower(b.label)
         end
         return a.sortKey < b.sortKey
     end)
 
-    return merged
+    return results
 end
 
 local function ApplyLiveRefresh()
@@ -334,6 +430,7 @@ local function ApplyLiveRefresh()
         if ns.UI.ApplyRuneBarLayout then ns.UI:ApplyRuneBarLayout() end
         if ns.UI.UpdateModePill then ns.UI:UpdateModePill() end
         if ns.UI.UpdateRunes then ns.UI:UpdateRunes() end
+        if ns.UI.UpdateSwingTimer then ns.UI:UpdateSwingTimer() end
         if ns.UI.UpdateRunicPower then ns.UI:UpdateRunicPower() end
         if ns.UI.UpdateRPTick then ns.UI:UpdateRPTick() end
         if ns.testMode then
@@ -603,73 +700,426 @@ local function CreateSimpleDropdown(parent, name, labelText, optionList, width, 
     return dd
 end
 
-local function CreateTrackerDropdown(parent, name, slotIndex, profileKey, x, y)
-    local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 6)
-    lbl:SetWidth(46)
-    lbl:SetJustifyH("LEFT")
-    lbl:SetText(format("Slot %d:", slotIndex))
+-- === REUSABLE SEARCHABLE TRACKER PICKER POPUP ===
 
-    local dd = CreateFrame("Frame", name, parent, "UIDropDownMenuTemplate")
-    dd:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 36, y)
-    UIDropDownMenu_SetWidth(dd, 192)
-    UIDropDownMenu_JustifyText(dd, "LEFT")
+local PICKER_VISIBLE_ROWS = 11
+local PICKER_ROW_HEIGHT = 24
 
-    UIDropDownMenu_Initialize(dd, function(self, level)
-        local current = ns.db.trackers[profileKey][slotIndex] or "NONE"
+function Options:HideTrackerPicker()
+    if self.pickerFrame and self.pickerFrame:IsShown() then
+        self.pickerFrame:Hide()
+    end
+end
 
-        if level == 1 then
-            local noneInfo = UIDropDownMenu_CreateInfo()
-            noneInfo.text = TRACKER_LABELS.NONE
-            noneInfo.value = "NONE"
-            noneInfo.checked = (current == "NONE")
-            noneInfo.func = function()
-                ns.db.trackers[profileKey][slotIndex] = "NONE"
-                UIDropDownMenu_SetText(dd, TRACKER_LABELS.NONE)
-                CloseDropDownMenus()
+function Options:BuildTrackerPicker()
+    if self.pickerFrame then return end
+
+    local pf = CreateFrame("Frame", "CLC_DK2_TrackerPickerFrame", UIParent)
+    pf:SetWidth(468)
+    pf:SetHeight(404)
+    pf:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+    pf:SetFrameStrata("FULLSCREEN_DIALOG")
+    pf:SetMovable(true)
+    pf:EnableMouse(true)
+    pf:SetClampedToScreen(true)
+    pf:RegisterForDrag("LeftButton")
+    pf:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 16, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    pf:SetBackdropColor(0.06, 0.04, 0.06, 0.98)
+    pf:SetScript("OnDragStart", pf.StartMoving)
+    pf:SetScript("OnDragStop", pf.StopMovingOrSizing)
+    pf:SetScript("OnHide", function()
+        CloseDropDownMenus()
+        if Options.pickerSearchBox then
+            Options.pickerSearchBox:ClearFocus()
+        end
+    end)
+    pf:Hide()
+
+    tinsert(UISpecialFrames, "CLC_DK2_TrackerPickerFrame")
+    self.pickerFrame = pf
+    self.pickerTarget = { profileKey = "UNHOLY", profileTitle = "Unholy PvE", slotIndex = 1 }
+    self.pickerCategory = "ALL"
+    self.pickerResults = {}
+
+    local title = pf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -15)
+    title:SetText("|cffea546bSelect Tracker|r")
+    self.pickerTitle = title
+
+    local closeX = CreateFrame("Button", nil, pf, "UIPanelCloseButton")
+    closeX:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -6, -6)
+
+    -- Search Input Row
+    local searchLbl = pf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    searchLbl:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -42)
+    searchLbl:SetText("Search:")
+
+    local searchBox = CreateFrame("EditBox", "CLC_DK2_PickerSearchBox", pf, "InputBoxTemplate")
+    searchBox:SetPoint("TOPLEFT", pf, "TOPLEFT", 68, -38)
+    searchBox:SetWidth(274)
+    searchBox:SetHeight(22)
+    searchBox:SetAutoFocus(false)
+    searchBox:SetMaxLetters(48)
+    self.pickerSearchBox = searchBox
+
+    local placeholder = searchBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    placeholder:SetPoint("LEFT", searchBox, "LEFT", 6, 0)
+    placeholder:SetText("Type ability, category, or Spell ID...")
+    self.pickerPlaceholder = placeholder
+
+    local clearBtn = CreateFrame("Button", "CLC_DK2_PickerClearBtn", pf, "UIPanelButtonTemplate")
+    clearBtn:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
+    clearBtn:SetWidth(98)
+    clearBtn:SetHeight(22)
+    clearBtn:SetText("Clear Slot")
+    clearBtn:SetScript("OnClick", function()
+        local tgt = Options.pickerTarget
+        if tgt and ns.db and ns.db.trackers and ns.db.trackers[tgt.profileKey] then
+            ns.db.trackers[tgt.profileKey][tgt.slotIndex] = "NONE"
+            Options:HideTrackerPicker()
+            Options:RefreshActiveTab()
+            ApplyLiveRefresh()
+        end
+    end)
+
+    searchBox:SetScript("OnTextChanged", function(selfBox)
+        local txt = selfBox:GetText() or ""
+        if txt == "" then
+            placeholder:Show()
+        else
+            placeholder:Hide()
+        end
+        Options:RefreshPickerList()
+    end)
+
+    searchBox:SetScript("OnEscapePressed", function()
+        Options:HideTrackerPicker()
+    end)
+
+    searchBox:SetScript("OnEnterPressed", function()
+        local res = Options.pickerResults
+        if res and #res >= 1 then
+            local pick = res[1]
+            local tgt = Options.pickerTarget
+            if tgt and ns.db and ns.db.trackers and ns.db.trackers[tgt.profileKey] then
+                ns.db.trackers[tgt.profileKey][tgt.slotIndex] = pick.key
+                Options:HideTrackerPicker()
+                Options:RefreshActiveTab()
                 ApplyLiveRefresh()
-            end
-            UIDropDownMenu_AddButton(noneInfo, 1)
-
-            for _, cat in ipairs(TRACKER_CATEGORIES) do
-                local catInfo = UIDropDownMenu_CreateInfo()
-                catInfo.text = cat.label
-                catInfo.value = cat.id
-                catInfo.hasArrow = true
-                catInfo.notCheckable = true
-                UIDropDownMenu_AddButton(catInfo, 1)
-            end
-
-        elseif level == 2 then
-            local catId = UIDROPDOWNMENU_MENU_VALUE
-            for _, cat in ipairs(TRACKER_CATEGORIES) do
-                if cat.id == catId then
-                    local sortedItems = BuildMergedCategoryItems(cat)
-                    for _, item in ipairs(sortedItems) do
-                        local itemInfo = UIDropDownMenu_CreateInfo()
-                        itemInfo.text = item.isCustom and ("|cff66ffcc" .. item.label .. "|r") or item.label
-                        itemInfo.value = item.key
-                        itemInfo.checked = (current == item.key)
-                        itemInfo.func = function()
-                            ns.db.trackers[profileKey][slotIndex] = item.key
-                            UIDropDownMenu_SetText(dd, item.label)
-                            CloseDropDownMenus()
-                            ApplyLiveRefresh()
-                        end
-                        UIDropDownMenu_AddButton(itemInfo, 2)
-                    end
-                    break
-                end
             end
         end
     end)
 
-    dd.Refresh = function(self)
-        local key = ns.db.trackers[profileKey][slotIndex] or "NONE"
-        UIDropDownMenu_SetText(self, GetTrackerDisplayLabel(key))
+    -- Category Filter Row
+    local catLbl = pf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    catLbl:SetPoint("TOPLEFT", pf, "TOPLEFT", 16, -72)
+    catLbl:SetText("Filter:")
+
+    local catDD = CreateFrame("Frame", "CLC_DK2_PickerCatDD", pf, "UIDropDownMenuTemplate")
+    catDD:SetPoint("TOPLEFT", pf, "TOPLEFT", 50, -64)
+    UIDropDownMenu_SetWidth(catDD, 210)
+    UIDropDownMenu_JustifyText(catDD, "LEFT")
+    UIDropDownMenu_Initialize(catDD, function(selfDD, level)
+        for _, opt in ipairs(PICKER_CATEGORY_OPTIONS) do
+            local info = UIDropDownMenu_CreateInfo()
+            info.text = opt.label
+            info.value = opt.key
+            info.checked = (opt.key == Options.pickerCategory)
+            info.func = function()
+                Options.pickerCategory = opt.key
+                UIDropDownMenu_SetText(catDD, opt.label)
+                Options:RefreshPickerList()
+            end
+            UIDropDownMenu_AddButton(info, level)
+        end
+    end)
+    UIDropDownMenu_SetText(catDD, "All Categories")
+    self.pickerCatDD = catDD
+
+    local countText = pf:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    countText:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -18, -72)
+    countText:SetJustifyH("RIGHT")
+    countText:SetTextColor(0.70, 0.70, 0.75, 1)
+    countText:SetText("")
+    self.pickerCountText = countText
+
+    -- Scrollable Match List
+    local listBg = CreateFrame("Frame", "CLC_DK2_PickerListBg", pf)
+    listBg:SetPoint("TOPLEFT", pf, "TOPLEFT", 14, -96)
+    listBg:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -14, 16)
+    listBg:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    listBg:SetBackdropColor(0.03, 0.02, 0.04, 0.94)
+    listBg:SetBackdropBorderColor(0.48, 0.16, 0.22, 0.90)
+
+    local noMatch = listBg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    noMatch:SetPoint("CENTER", listBg, "CENTER", 0, 0)
+    noMatch:SetText("|cff888888No matching abilities found.|r")
+    noMatch:Hide()
+    self.pickerNoMatch = noMatch
+
+    local scrollFrame = CreateFrame("ScrollFrame", "CLC_DK2_PickerScrollFrame", listBg, "FauxScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", listBg, "TOPLEFT", 4, -6)
+    scrollFrame:SetPoint("BOTTOMRIGHT", listBg, "BOTTOMRIGHT", -26, 6)
+    scrollFrame:SetScript("OnVerticalScroll", function(selfScroll, offset)
+        FauxScrollFrame_OnVerticalScroll(selfScroll, offset, PICKER_ROW_HEIGHT, function()
+            Options:UpdatePickerScrollRows()
+        end)
+    end)
+    self.pickerScrollFrame = scrollFrame
+
+    self.pickerRows = {}
+    for i = 1, PICKER_VISIBLE_ROWS do
+        local row = CreateFrame("Button", "CLC_DK2_PickerRow" .. i, listBg)
+        row:SetPoint("TOPLEFT", listBg, "TOPLEFT", 6, -6 - ((i - 1) * PICKER_ROW_HEIGHT))
+        row:SetWidth(404)
+        row:SetHeight(PICKER_ROW_HEIGHT - 1)
+
+        local rBg = row:CreateTexture(nil, "BACKGROUND")
+        rBg:SetAllPoints(row)
+        row.bg = rBg
+
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetTexture(0.85, 0.24, 0.34, 0.28)
+        hl:SetAllPoints(row)
+
+        local rIcon = row:CreateTexture(nil, "ARTWORK")
+        rIcon:SetPoint("LEFT", row, "LEFT", 4, 0)
+        rIcon:SetWidth(18)
+        rIcon:SetHeight(18)
+        rIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        row.icon = rIcon
+
+        local rName = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        rName:SetPoint("LEFT", rIcon, "RIGHT", 6, 0)
+        rName:SetWidth(226)
+        rName:SetJustifyH("LEFT")
+        row.nameText = rName
+
+        local rCat = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        rCat:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        rCat:SetWidth(142)
+        rCat:SetJustifyH("RIGHT")
+        row.catText = rCat
+
+        row:SetScript("OnClick", function(selfRow)
+            if not selfRow.itemKey then return end
+            local tgt = Options.pickerTarget
+            if tgt and ns.db and ns.db.trackers and ns.db.trackers[tgt.profileKey] then
+                ns.db.trackers[tgt.profileKey][tgt.slotIndex] = selfRow.itemKey
+                Options:HideTrackerPicker()
+                Options:RefreshActiveTab()
+                ApplyLiveRefresh()
+            end
+        end)
+
+        row:Hide()
+        self.pickerRows[i] = row
+    end
+end
+
+function Options:OpenTrackerPicker(profileKey, profileTitle, slotIndex)
+    self:BuildTrackerPicker()
+
+    self.pickerTarget.profileKey = profileKey
+    self.pickerTarget.profileTitle = profileTitle or profileKey
+    self.pickerTarget.slotIndex = slotIndex
+    self.pickerCategory = "ALL"
+
+    if self.pickerTitle then
+        self.pickerTitle:SetText(format("|cffea546bSelect Tracker|r - |cffffffff%s|r (Slot %d)",
+            tostring(profileTitle or profileKey), slotIndex))
+    end
+    if self.pickerCatDD then
+        UIDropDownMenu_SetText(self.pickerCatDD, "All Categories")
+    end
+    if self.pickerSearchBox then
+        self.pickerSearchBox:SetText("")
+    end
+    if self.pickerPlaceholder then
+        self.pickerPlaceholder:Show()
     end
 
-    return dd
+    self.pickerFrame:ClearAllPoints()
+    if self.frame and self.frame:IsShown() then
+        self.pickerFrame:SetPoint("CENTER", self.frame, "CENTER", 0, 10)
+    else
+        self.pickerFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+    end
+
+    self:RefreshPickerList()
+    self.pickerFrame:Show()
+    if self.pickerSearchBox then
+        self.pickerSearchBox:SetFocus()
+    end
+end
+
+function Options:RefreshPickerList()
+    if not self.pickerFrame then return end
+    local query = (self.pickerSearchBox and self.pickerSearchBox:GetText()) or ""
+    self.pickerResults = BuildFilteredPickerItems(query, self.pickerCategory)
+
+    if self.pickerScrollFrame then
+        FauxScrollFrame_SetOffset(self.pickerScrollFrame, 0)
+        local sb = _G["CLC_DK2_PickerScrollFrameScrollBar"]
+        if sb then sb:SetValue(0) end
+    end
+
+    if self.pickerCountText then
+        self.pickerCountText:SetText(format("%d matches", #self.pickerResults))
+    end
+    if self.pickerNoMatch then
+        if #self.pickerResults == 0 then
+            self.pickerNoMatch:Show()
+        else
+            self.pickerNoMatch:Hide()
+        end
+    end
+
+    self:UpdatePickerScrollRows()
+end
+
+function Options:UpdatePickerScrollRows()
+    if not self.pickerScrollFrame or not self.pickerRows then return end
+    local list = self.pickerResults or {}
+    local total = #list
+
+    local tgt = self.pickerTarget
+    local currentKey = (tgt and ns.db and ns.db.trackers and ns.db.trackers[tgt.profileKey]
+        and ns.db.trackers[tgt.profileKey][tgt.slotIndex]) or "NONE"
+
+    FauxScrollFrame_Update(self.pickerScrollFrame, total, PICKER_VISIBLE_ROWS, PICKER_ROW_HEIGHT)
+    local offset = FauxScrollFrame_GetOffset(self.pickerScrollFrame) or 0
+
+    for i = 1, PICKER_VISIBLE_ROWS do
+        local row = self.pickerRows[i]
+        local item = list[i + offset]
+        if item then
+            local isSelected = (item.key == currentKey)
+            row.itemKey = item.key
+            row.icon:SetTexture(GetTrackerDisplayIcon(item.key) or QUESTION_ICON)
+
+            if isSelected then
+                row.bg:SetTexture(0.38, 0.12, 0.18, 0.78)
+                row.nameText:SetText("|cffffe266" .. item.label .. "|r")
+            else
+                if ((i + offset) % 2) == 0 then
+                    row.bg:SetTexture(0.11, 0.06, 0.08, 0.42)
+                else
+                    row.bg:SetTexture(0.07, 0.04, 0.05, 0.30)
+                end
+                if item.isCustom then
+                    row.nameText:SetText("|cff66ffcc" .. item.label .. "|r")
+                else
+                    row.nameText:SetText("|cffffffff" .. item.label .. "|r")
+                end
+            end
+            row.catText:SetText(item.catLabel or "")
+            row:Show()
+        else
+            row.itemKey = nil
+            row:Hide()
+        end
+    end
+end
+
+-- Compact clickable [Icon] Ability Name slot button (opens Searchable Picker on Left-Click, clears on Right-Click)
+local function CreateTrackerSlotButton(parent, name, slotIndex, profileKey, profileTitle, x, y)
+    local lbl = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 5)
+    lbl:SetWidth(44)
+    lbl:SetJustifyH("LEFT")
+    lbl:SetText(format("Slot %d:", slotIndex))
+
+    local btn = CreateFrame("Button", name, parent)
+    btn:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 46, y)
+    btn:SetWidth(232)
+    btn:SetHeight(24)
+    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    btn:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    btn:SetBackdropColor(0.08, 0.05, 0.07, 0.94)
+    btn:SetBackdropBorderColor(0.46, 0.18, 0.24, 0.88)
+
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetTexture(0.90, 0.28, 0.38, 0.20)
+    hl:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+    hl:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+
+    local icon = btn:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("LEFT", btn, "LEFT", 4, 0)
+    icon:SetWidth(16)
+    icon:SetHeight(16)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    btn.icon = icon
+
+    local text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    text:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+    text:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+    text:SetJustifyH("LEFT")
+    btn.text = text
+
+    btn:SetScript("OnClick", function(_, mouseBtn)
+        if mouseBtn == "RightButton" then
+            ns.db.trackers[profileKey][slotIndex] = "NONE"
+            btn:Refresh()
+            ApplyLiveRefresh()
+        else
+            Options:OpenTrackerPicker(profileKey, profileTitle, slotIndex)
+        end
+    end)
+
+    btn:SetScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        local key = ns.db.trackers[profileKey][slotIndex] or "NONE"
+        GameTooltip:AddLine(format("|cffea546bSlot %d:|r |cffffffff%s|r", slotIndex, GetTrackerDisplayLabel(key)))
+        GameTooltip:AddLine("|cffffff00Left-Click:|r Search & select tracker", 0.9, 0.9, 0.9)
+        GameTooltip:AddLine("|cffffff00Right-Click:|r Clear slot (Empty)", 0.9, 0.9, 0.9)
+        GameTooltip:Show()
+    end)
+
+    btn:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
+    btn.Refresh = function(selfBtn)
+        local key = ns.db.trackers[profileKey][slotIndex] or "NONE"
+        local ico = GetTrackerDisplayIcon(key)
+        if ico then
+            selfBtn.icon:SetTexture(ico)
+            selfBtn.icon:SetAlpha(1)
+        else
+            selfBtn.icon:SetTexture(0.05, 0.04, 0.06, 0.85)
+            selfBtn.icon:SetAlpha(0.6)
+        end
+
+        local disp = GetTrackerDisplayLabel(key)
+        if key == "NONE" then
+            selfBtn.text:SetText("|cff777777" .. disp .. "|r")
+            selfBtn:SetBackdropBorderColor(0.32, 0.16, 0.20, 0.72)
+        elseif strmatch(key, "^CUSTOM_") then
+            selfBtn.text:SetText("|cff66ffcc" .. disp .. "|r")
+            selfBtn:SetBackdropBorderColor(0.28, 0.65, 0.55, 0.90)
+        else
+            selfBtn.text:SetText("|cffffffff" .. disp .. "|r")
+            selfBtn:SetBackdropBorderColor(0.52, 0.20, 0.26, 0.90)
+        end
+    end
+
+    return btn
 end
 
 -- === TAB BUILDERS ===
@@ -683,7 +1133,7 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_Lock", "Lock Frame (Click-Through)",
         "Prevent dragging and make the HUD click-through. The PVE/PVP/TANK Mode pill stays clickable.",
-        12, -30,
+        12, -28,
         function() return ns.db.locked end,
         function(v)
             ns.db.locked = v
@@ -694,7 +1144,7 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_Minimap", "Show Minimap Button",
         "Display the Death Coil minimap button (Left-click for Config, Right-click to Lock/Unlock, Drag to move).",
-        12, -54,
+        12, -50,
         function() return not (ns.db.minimap and ns.db.minimap.hide) end,
         function(v)
             ns.db.minimap.hide = not v
@@ -705,15 +1155,23 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_RuneBar", "Show Docked 6-Rune Strip",
         "Display the 6 color-coded Blood/Frost/Unholy/Death rune bars directly above the Runic Power bar.",
-        12, -78,
+        12, -72,
         function() return ns.db.showRuneBar ~= false end,
         function(v) ns.db.showRuneBar = v end
     )
 
     controls[#controls + 1] = CreateCheckbox(
+        pane, "CLC_DK2_Opt_SwingTimer", "Show Melee Swing Timer Bar",
+        "Display a slim Main-Hand swing timer bar (tracks haste changes & highlights cyan when Rune Strike is queued).",
+        12, -94,
+        function() return ns.db.showSwingTimer ~= false end,
+        function(v) ns.db.showSwingTimer = v end
+    )
+
+    controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_CastBar", "Show Target Cast Bar & Target Pill",
         "Auto-hiding cast bar above the HUD with a Target-of-Target pill (flashes red on Defile/Polymorph targeting you).",
-        12, -102,
+        12, -116,
         function() return ns.db.showTargetCastBar ~= false end,
         function(v) ns.db.showTargetCastBar = v end
     )
@@ -721,21 +1179,21 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_ShowTTD", "Show Time-To-Die (TTD) Badge",
         "Show a Heroism/Bloodlust-adjusted TTD readout in PvE and Tank modes once the estimate is certain.",
-        12, -126,
+        12, -138,
         function() return ns.db.showTTD ~= false end,
         function(v) ns.db.showTTD = v end
     )
 
     controls[#controls + 1] = CreateSimpleDropdown(
         pane, "CLC_DK2_Opt_Visibility", "Visibility Rule:",
-        VISIBILITY_OPTIONS, 225, 14, -158,
+        VISIBILITY_OPTIONS, 225, 14, -168,
         function() return ns.db.visibility or "ALWAYS" end,
         function(v) ns.db.visibility = v end
     )
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_Scale", "Frame Scale",
-        0.5, 2.0, 0.05, 245, 16, -220, "x",
+        0.5, 2.0, 0.05, 245, 16, -228, "x",
         function() return ns.db.scale or 1.0 end,
         function(v)
             ns.db.scale = v
@@ -745,7 +1203,7 @@ function Options:BuildGeneralTab(pane)
 
     controls[#controls + 1] = CreateSimpleDropdown(
         pane, "CLC_DK2_Opt_Potion", "Tracked DPS Potion:",
-        POTION_OPTIONS, 225, 14, -264,
+        POTION_OPTIONS, 225, 14, -270,
         function() return ns.db.potionChoice or "SPEED" end,
         function(v) ns.db.potionChoice = v end
     )
@@ -753,7 +1211,7 @@ function Options:BuildGeneralTab(pane)
     controls[#controls + 1] = CreateCheckbox(
         pane, "CLC_DK2_Opt_SoE", "Respect Shaman Strength of Earth",
         "Suppress the Missing Horn of Winter alert when a Shaman's Strength of Earth Totem is active (HoW still fills dead GCDs).",
-        12, -320,
+        12, -324,
         function() return ns.db.respectStrengthOfEarth ~= false end,
         function(v) ns.db.respectStrengthOfEarth = v end
     )
@@ -838,8 +1296,8 @@ function Options:BuildGeneralTab(pane)
 
     controls[#controls + 1] = CreateSlider(
         pane, "CLC_DK2_Opt_DisRef", "Disease Refresh",
-        1.0, 6.0, 0.5, 122, 308, -308, "s",
-        function() return ns.db.diseaseRefresh or 2.5 end,
+        1.5, 8.0, 0.5, 122, 308, -308, "s",
+        function() return ns.db.diseaseRefresh or 5.0 end,
         function(v) ns.db.diseaseRefresh = v end
     )
 
@@ -1033,20 +1491,20 @@ function Options:BuildProfileTab(pane, profileKey, titleText)
     sep:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -12, -118)
 
     -- 16 Configurable Tracker Slots (Left 4x2: Slots 1-8 | Right 4x2: Slots 9-16)
-    CreateSectionHeader(pane, "Left Grid 4x2 - Slots 1-8 (Sorted A-Z)", 14, -126)
-    CreateSectionHeader(pane, "Right Grid 4x2 - Slots 9-16 (Sorted A-Z)", 306, -126)
+    CreateSectionHeader(pane, "Left Grid 4x2 - Slots 1-8 (Click to Search)", 14, -126)
+    CreateSectionHeader(pane, "Right Grid 4x2 - Slots 9-16 (Right-Click: Clear)", 306, -126)
 
     for i = 1, 8 do
         local rowY = -146 - ((i - 1) * 32)
-        controls[#controls + 1] = CreateTrackerDropdown(
-            pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, 14, rowY
+        controls[#controls + 1] = CreateTrackerSlotButton(
+            pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, titleText, 14, rowY
         )
     end
 
     for i = 9, 16 do
         local rowY = -146 - ((i - 9) * 32)
-        controls[#controls + 1] = CreateTrackerDropdown(
-            pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, 306, rowY
+        controls[#controls + 1] = CreateTrackerSlotButton(
+            pane, "CLC_DK2_Opt_" .. profileKey .. "_Slot" .. i, i, profileKey, titleText, 306, rowY
         )
     end
 
@@ -1397,6 +1855,7 @@ end
 function Options:SelectTab(tabId)
     self.activeTab = tabId
     CloseDropDownMenus()
+    self:HideTrackerPicker()
 
     for id, pane in pairs(self.panes) do
         if id == tabId then
@@ -1470,6 +1929,7 @@ function Options:BuildWindow()
     end)
     f:SetScript("OnHide", function()
         CloseDropDownMenus()
+        Options:HideTrackerPicker()
     end)
     f:Hide()
 
