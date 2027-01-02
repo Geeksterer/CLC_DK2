@@ -10,10 +10,12 @@ Rot.engines.PVE.UNHOLY = Unholy
 function Unholy:PickNext(sim)
     local tal = Rot.talents
     local db = ns.db or {}
+    local holdFU = Rot:ShouldHoldRunesForDiseases(sim)
+    local holdPest = Rot:ShouldHoldBloodForPest(sim)
 
     -- === AOE MODE (CLEU >=3 targets or /clcdk2 aoe) ===
     if sim.aoeMode then
-        -- 1. Ensure diseases on primary target before spreading
+        -- 1. Ensure diseases on primary target before spreading (5.0s default lead time)
         local disSpell, disFlash, disReason = Rot:PickDiseaseAction(sim)
         if disSpell then
             return disSpell, disFlash, "aoe_" .. disReason
@@ -24,13 +26,13 @@ function Unholy:PickNext(sim)
             return RS.PESTILENCE, "READY", "aoe_pest_spread"
         end
 
-        -- 3. Death and Decay on cooldown
-        if sim.dndCD <= 0.1 and Rot:CanPayRunes(sim, 1, 1, 1) then
+        -- 3. Death and Decay on cooldown (respects F+U disease hold so primary target stays diseased)
+        if not holdFU and sim.dndCD <= 0.1 and Rot:CanPayRunes(sim, 1, 1, 1) then
             return RS.DEATH_AND_DECAY, "READY", "aoe_dnd"
         end
 
-        -- 4. Blood Boil on Blood/Death runes
-        if Rot:CanPayRunes(sim, 1, 0, 0) then
+        -- 4. Blood Boil on Blood/Death runes (holds 1 rune if Glyph of Disease Pestilence is imminent)
+        if not holdPest and Rot:CanPayRunes(sim, 1, 0, 0) then
             return RS.BLOOD_BOIL, "READY", "aoe_bb"
         end
 
@@ -39,8 +41,8 @@ function Unholy:PickNext(sim)
             return RS.DEATH_COIL, "READY", "aoe_dc_cap"
         end
 
-        -- 6. Scourge Strike (or Death Strike fallback) on spare F+U runes
-        if Rot:CanPayRunes(sim, 0, 1, 1) then
+        -- 6. Scourge Strike (or Death Strike fallback) on spare F+U runes (never starves disease refresh)
+        if not holdFU and Rot:CanPayRunes(sim, 0, 1, 1) then
             if tal.hasScourgeStrike then
                 return RS.SCOURGE_STRIKE, nil, "aoe_ss"
             end
@@ -62,19 +64,19 @@ function Unholy:PickNext(sim)
 
     -- === SINGLE-TARGET UNHOLY PVE DPS ===
 
-    -- 1. Diseases (Glyph of Disease Pestilence refresh, or Icy Touch + Plague Strike)
+    -- 1. Top Priority: Disease Uptime (Pestilence w/ Glyph of Disease, or pre-expiry Icy Touch + Plague Strike)
     local disSpell, disFlash, disReason = Rot:PickDiseaseAction(sim)
     if disSpell then
         return disSpell, disFlash, disReason
     end
 
-    -- 2. Bone Shield maintenance (if talented, off CD, missing, and 1U ready)
-    if tal.hasBoneShield and sim.boneShieldRem <= 0.1 and sim.boneShieldCD <= 0.1 and Rot:CanPayRunes(sim, 0, 0, 1) then
+    -- 2. Bone Shield maintenance (skip if holding Unholy rune for imminent Blood Plague refresh)
+    if not holdFU and tal.hasBoneShield and sim.boneShieldRem <= 0.1 and sim.boneShieldCD <= 0.1 and Rot:CanPayRunes(sim, 0, 0, 1) then
         return RS.BONE_SHIELD, "READY", "bone_shield"
     end
 
-    -- 3. Ghoul Frenzy maintenance (if enabled, talented, living pet, and 1U ready)
-    if db.unholyTrackGhoulFrenzy ~= false and tal.hasGhoulFrenzy and sim.hasLivingPet
+    -- 3. Ghoul Frenzy maintenance (skip if holding Unholy rune for imminent Blood Plague refresh)
+    if not holdFU and db.unholyTrackGhoulFrenzy ~= false and tal.hasGhoulFrenzy and sim.hasLivingPet
         and sim.ghoulFrenzyRem <= 2.5 and sim.ghoulFrenzyCD <= 0.1 and Rot:CanPayRunes(sim, 0, 0, 1) then
         return RS.GHOUL_FRENZY, "READY", "ghoul_frenzy"
     end
@@ -84,16 +86,16 @@ function Unholy:PickNext(sim)
         return RS.DEATH_COIL, "READY", "dc_anticap"
     end
 
-    -- 5. Optional Single-Target Death and Decay weaving (Morbidity builds)
-    if db.unholyWeaveDnD and sim.dndCD <= 0.1 and Rot:CanPayRunes(sim, 1, 1, 1) then
+    -- 5. Optional Single-Target Death and Decay weaving (Morbidity builds; never starves disease refresh)
+    if not holdFU and db.unholyWeaveDnD and sim.dndCD <= 0.1 and Rot:CanPayRunes(sim, 1, 1, 1) then
         local dndTTDOk = (sim.targetTTD == nil) or ((sim.targetTTD - sim.time) >= 8)
         if dndTTDOk then
             return RS.DEATH_AND_DECAY, "READY", "st_dnd_weave"
         end
     end
 
-    -- 6. Scourge Strike (spends F+U or Reaping Death runes; fallback to Death Strike if untalented)
-    if Rot:CanPayRunes(sim, 0, 1, 1) then
+    -- 6. Scourge Strike (spends F+U or Reaping Death runes; held when F/U are needed for imminent disease refresh)
+    if not holdFU and Rot:CanPayRunes(sim, 0, 1, 1) then
         if tal.hasScourgeStrike then
             return RS.SCOURGE_STRIKE, "READY", "scourge_strike"
         end
@@ -102,7 +104,6 @@ function Unholy:PickNext(sim)
 
     -- 7. Blood Strike on NATIVE Blood runes (maintains Desolation & triggers Reaping Death Runes)
     -- Never consumes Death runes (save Death runes for Scourge Strike) and respects Pestilence hold
-    local holdPest = Rot:ShouldHoldBloodForPest(sim)
     if not holdPest and Rot:CanPayNativeRunes(sim, 1, 0, 0) then
         local flash = (tal.hasDesolation and sim.desolationRem <= 3.0) and "READY" or nil
         return RS.BLOOD_STRIKE, flash, "blood_strike"
