@@ -5,10 +5,10 @@ local _, playerClass = UnitClass("player")
 ns.isDK = (playerClass == "DEATHKNIGHT")
 ns.addonName = addonName
 ns.longName = "CLC DK2"
-ns.version = GetAddOnMetadata(addonName, "Version") or "1.1.0"
+ns.version = GetAddOnMetadata(addonName, "Version") or "1.0.2"
 ns.supportsTankRole = true
 ns.NUM_TRACKER_SLOTS = 16 -- 8 Left (Slots 1-8) | 8 Right (Slots 9-16)
-ns.DB_VERSION = 2
+ns.DB_VERSION = 3
 
 ns.spec = "UNHOLY"
 ns.specSource = "INIT"
@@ -124,15 +124,16 @@ function ns:GetActiveTrackerProfile()
     return ns.spec or "UNHOLY"
 end
 
--- Default SavedVariables schema (v1.1.0: 16 tracker slots + customTrackers)
+-- Default SavedVariables schema (v1.0.2: 16 tracker slots + customTrackers + swing timer)
 ns.defaults = {
-    dbVersion = 2,
+    dbVersion = 3,
     locked = false,
     scale = 1.0,
     visibility = "ALWAYS", -- "ALWAYS", "COMBAT", "TARGET"
     showTargetCastBar = true,
     showTTD = true,
     showRuneBar = true,
+    showSwingTimer = true,
     position = {
         point = "CENTER",
         relPoint = "CENTER",
@@ -151,7 +152,7 @@ ns.defaults = {
     modeAutoTankFrostPresence = true,
 
     -- Core PvE & Runic Power Settings
-    diseaseRefresh = 2.5,       -- Seconds remaining to refresh diseases (Pestilence or IT+PS)
+    diseaseRefresh = 5.0,       -- Seconds remaining to refresh diseases (Pestilence or IT+PS)
     diseaseMinTTD = 9,          -- Skip disease refreshes if target TTD is known to be < X sec
     amsReserveMode = "SMART",   -- "SMART", "BOSS", "ALWAYS", "OFF"
     amsReserveRP = 20,          -- RP reserved when AMS is ready / <= 3s CD
@@ -227,7 +228,7 @@ local function MergeDefaults(target, defaults)
     return target
 end
 
--- Migrate v1.0.0 12-slot tracker profiles cleanly to v1.1.0 16-slot layout:
+-- Migrate v1.0.0 12-slot tracker profiles cleanly to v1.0.1 16-slot layout:
 -- Preserves old Left Grid (1-6 -> 1-6) and old Right Grid (7-12 -> 9-14), leaving 7,8,15,16 as NONE
 local function MigrateSavedVariables(db)
     if type(db) ~= "table" then return end
@@ -248,6 +249,15 @@ local function MigrateSavedVariables(db)
             end
         end
         db.dbVersion = 2
+    end
+    if ver < 3 then
+        if db.diseaseRefresh == nil or db.diseaseRefresh == 2.5 then
+            db.diseaseRefresh = 5.0
+        end
+        if db.showSwingTimer == nil then
+            db.showSwingTimer = true
+        end
+        db.dbVersion = 3
     end
 end
 
@@ -705,6 +715,7 @@ driver:SetScript("OnEvent", function(self, event, arg1)
                 if ns.UI.TickFlash then ns.UI:TickFlash(elapsed) end
                 if ns.UI.TickTargetCastBar then ns.UI:TickTargetCastBar(elapsed) end
                 if ns.UI.TickRunes then ns.UI:TickRunes(elapsed) end
+                if ns.UI.TickSwingTimer then ns.UI:TickSwingTimer(elapsed) end
             end
 
             logicElapsed = logicElapsed + elapsed
@@ -737,6 +748,7 @@ driver:SetScript("OnEvent", function(self, event, arg1)
         if ns.UI then
             if ns.UI.UpdateRunicPower then ns.UI:UpdateRunicPower() end
             if ns.UI.UpdateRunes then ns.UI:UpdateRunes() end
+            if ns.UI.UpdateSwingTimer then ns.UI:UpdateSwingTimer() end
             if ns.UI.UpdateStatusBadge then ns.UI:UpdateStatusBadge() end
             if ns.UI.UpdateModePill then ns.UI:UpdateModePill() end
             if ns.UI.UpdateTTD then ns.UI:UpdateTTD() end
@@ -795,6 +807,7 @@ driver:SetScript("OnEvent", function(self, event, arg1)
             if ns.UI.UpdateStatusBadge then ns.UI:UpdateStatusBadge() end
             if ns.UI.UpdateTTD then ns.UI:UpdateTTD() end
             if ns.UI.UpdateAlerts then ns.UI:UpdateAlerts() end
+            if ns.UI.UpdateSwingTimer then ns.UI:UpdateSwingTimer() end
             if ns.UI.UpdateVisibility then ns.UI:UpdateVisibility() end
         end
 
