@@ -11,7 +11,7 @@
 
 The addon stays completely dormant on all non-Death Knight characters.
 
-![CLC DK2](https://i.imgur.com/Z1L5UGH.png)
+![CLC DK2](https://i.imgur.com/lrVHZRT.png)
 
 ---
 
