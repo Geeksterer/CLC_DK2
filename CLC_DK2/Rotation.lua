@@ -16,6 +16,7 @@ local GetNumTalents = GetNumTalents
 local GetTalentInfo = GetTalentInfo
 local UnitGUID = UnitGUID
 local InCombatLockdown = InCombatLockdown
+local IsSpellInRange = IsSpellInRange
 local pairs = pairs
 local max = math.max
 local min = math.min
@@ -313,6 +314,32 @@ function Rotation:GetNextRuneReadyTime(sim)
     return earliest
 end
 
+-- Check whether a queued spell is out of range of the current hostile target
+function Rotation:IsSpellOutOfRange(spell)
+    if not spell or not spell.name or spell.name == "" then
+        return false
+    end
+    if not ns.state or not ns.state.hasHostileTarget then
+        return false
+    end
+    -- Self-targeted, pet, and ground-targeted spells are never flagged out of range
+    if spell == RS.DEATH_COIL_SELF
+        or spell == RS.HORN_OF_WINTER
+        or spell == RS.BONE_SHIELD
+        or spell == RS.GHOUL_FRENZY
+        or spell == RS.RAISE_DEAD
+        or spell == RS.DEATH_AND_DECAY then
+        return false
+    end
+    if IsSpellInRange then
+        local r = IsSpellInRange(spell.name, "target")
+        if r == 0 then
+            return true
+        end
+    end
+    return false
+end
+
 -- Check whether we should preserve a Blood/Death rune for an imminent Glyph of Disease Pestilence
 function Rotation:ShouldHoldBloodForPest(sim)
     local tal = self.talents
@@ -320,17 +347,64 @@ function Rotation:ShouldHoldBloodForPest(sim)
     if sim.ffRem <= 0.1 or sim.bpRem <= 0.1 then return false end
     if not self:ShouldApplyDiseases(sim) then return false end
 
-    local refreshCut = (ns.db and ns.db.diseaseRefresh) or 2.5
+    local refreshCut = (ns.db and ns.db.diseaseRefresh) or 5.0
     local minDis = min(sim.ffRem, sim.bpRem)
     if minDis > (refreshCut + 2.5) then
         return false
     end
 
-    -- If only 1 Blood/Death rune is available, hold it for Pestilence
-    local b, _, _, d = self:CountRunes(sim)
+    -- Check how many Blood/Death runes will be ready before the shorter disease expires
+    local checkAt = sim.time + max(0, minDis - 1.0)
+    local b, _, _, d = self:CountRunes(sim, checkAt)
     if (b + d) <= 1 then
         return true
     end
+    return false
+end
+
+-- Anti-starve guard: prevents spending Frost/Unholy runes on Scourge Strike / DnD right before
+-- Frost Fever or Blood Plague needs a manual Icy Touch + Plague Strike refresh.
+function Rotation:ShouldHoldRunesForDiseases(sim)
+    if not self:ShouldApplyDiseases(sim) then return false end
+
+    local tal = self.talents
+    local refreshCut = (ns.db and ns.db.diseaseRefresh) or 5.0
+    local hasFF = (sim.ffRem > 0.1)
+    local hasBP = (sim.bpRem > 0.1)
+
+    -- If Glyph of Disease is active and both diseases are up, Pestilence handles the refresh
+    -- as long as at least one Blood/Death rune will be ready before expiry
+    if tal.hasGlyphDisease and hasFF and hasBP then
+        local minDis = min(sim.ffRem, sim.bpRem)
+        local checkAt = sim.time + max(0, minDis - 1.0)
+        local b, _, _, d = self:CountRunes(sim, checkAt)
+        if (b + d) >= 1 then
+            return false
+        end
+    end
+
+    -- Hold F+U if either disease is already inside the refresh window
+    if sim.ffRem <= refreshCut or sim.bpRem <= refreshCut then
+        return true
+    end
+
+    -- Hold F+U if spending a Frost or Unholy rune now would leave 0 runes ready before expiry
+    local guardWindow = refreshCut + 5.0
+    if hasFF and sim.ffRem <= guardWindow then
+        local checkFF = sim.time + max(0, sim.ffRem - 1.0)
+        local _, f, _, d = self:CountRunes(sim, checkFF)
+        if (f + d) <= 1 then
+            return true
+        end
+    end
+    if hasBP and sim.bpRem <= guardWindow then
+        local checkBP = sim.time + max(0, sim.bpRem - 1.0)
+        local _, _, u, d = self:CountRunes(sim, checkBP)
+        if (u + d) <= 1 then
+            return true
+        end
+    end
+
     return false
 end
 
@@ -428,12 +502,12 @@ function Rotation:ShouldApplyDiseases(sim)
     return ((sim.targetTTD - sim.time) >= minTTD)
 end
 
--- Shared disease maintenance resolver across specs
+-- Shared disease maintenance resolver across specs (pre-expiry 5.0s lead time by default)
 -- opts: { useChains, allowHowlingBlastFF, forceFF }
 function Rotation:PickDiseaseAction(sim, opts)
     opts = opts or {}
     local tal = self.talents
-    local refreshCut = (ns.db and ns.db.diseaseRefresh) or 2.5
+    local refreshCut = (ns.db and ns.db.diseaseRefresh) or 5.0
     local shouldApply = opts.forceFF or self:ShouldApplyDiseases(sim)
     if not shouldApply then
         return nil
@@ -442,32 +516,43 @@ function Rotation:PickDiseaseAction(sim, opts)
     local hasFF = (sim.ffRem > 0.1)
     local hasBP = (sim.bpRem > 0.1)
 
-    -- 1. Glyph of Disease refresh via single Pestilence when both diseases are active and ticking low
+    -- 1. Glyph of Disease refresh via single Pestilence when both diseases are active
     if tal.hasGlyphDisease and hasFF and hasBP then
         local minDis = min(sim.ffRem, sim.bpRem)
-        if minDis <= refreshCut and self:CanPayRunes(sim, 1, 0, 0) then
-            local flash = (minDis <= 1.5) and "URGENT" or "READY"
+        if minDis > refreshCut then
+            return nil
+        end
+        if self:CanPayRunes(sim, 1, 0, 0) then
+            local flash = (minDis <= 2.5) and "URGENT" or "READY"
             return RS.PESTILENCE, flash, "pest_refresh"
+        end
+        -- If a Blood/Death rune will be ready before diseases drop, wait for Pestilence;
+        -- otherwise fall through to manual Icy Touch / Plague Strike rescue
+        local checkAt = sim.time + max(0, minDis - 0.75)
+        local b, _, _, d = self:CountRunes(sim, checkAt)
+        if (b + d) >= 1 then
+            return nil
         end
     end
 
-    -- 2. Missing Frost Fever
-    if not hasFF then
+    -- 2. Missing or expiring Frost Fever (<= refreshCut, default 5.0s lead time)
+    if sim.ffRem <= refreshCut then
         if opts.allowHowlingBlastFF and tal.hasGlyphHowlingBlast and tal.hasHowlingBlast and sim.rimeRem > 0.1 and sim.hbCD <= 0.1 then
             return RS.HOWLING_BLAST, "PROC", "ff_rime_hb"
         end
         if self:CanPayRunes(sim, 0, 1, 0) then
+            local flash = (sim.ffRem <= 2.5 or (not hasFF and sim.mode == "TANK")) and "URGENT" or "READY"
             if opts.useChains then
-                return RS.CHAINS_OF_ICE, "READY", "ff_chains"
+                return RS.CHAINS_OF_ICE, flash, hasFF and "ff_chains_refresh" or "ff_chains"
             end
-            local flash = (sim.mode == "TANK") and "URGENT" or "READY"
-            return RS.ICY_TOUCH, flash, "ff_missing"
+            return RS.ICY_TOUCH, flash, hasFF and "ff_refresh" or "ff_missing"
         end
     end
 
-    -- 3. Missing Blood Plague
-    if not hasBP and self:CanPayRunes(sim, 0, 0, 1) then
-        return RS.PLAGUE_STRIKE, "READY", "bp_missing"
+    -- 3. Missing or expiring Blood Plague (<= refreshCut, default 5.0s lead time)
+    if sim.bpRem <= refreshCut and self:CanPayRunes(sim, 0, 0, 1) then
+        local flash = (sim.bpRem <= 2.5) and "URGENT" or "READY"
+        return RS.PLAGUE_STRIKE, flash, hasBP and "bp_refresh" or "bp_missing"
     end
 
     return nil
@@ -838,19 +923,32 @@ function Rotation:Update()
         else
             spell, flashHint, reason = engine:PickNext(sim, slot)
 
-            -- Dead-GCD lookahead: if waiting on runes/CDs, step forward to the next rune ready time (up to 4.0s)
+            -- Dead-GCD lookahead: step forward to next rune, HoW CD, or imminent disease refresh window (up to 5.5s)
             if not spell then
                 local startT = sim.time
-                for _ = 1, 2 do
-                    local nextT = self:GetNextRuneReadyTime(sim)
-                    local jumpTo = nextT
+                local refreshCut = (ns.db and ns.db.diseaseRefresh) or 5.0
+                for _ = 1, 3 do
+                    local jumpTo = self:GetNextRuneReadyTime(sim)
                     if sim.howCD > 0.05 then
                         local howReadyAt = sim.time + sim.howCD
                         if not jumpTo or howReadyAt < jumpTo then
                             jumpTo = howReadyAt
                         end
                     end
-                    if not jumpTo or (jumpTo - startT) > 4.0 then
+                    -- If holding runes for a disease refresh, also consider the exact refresh trigger timestamp
+                    if sim.ffRem > refreshCut then
+                        local ffTrig = sim.time + (sim.ffRem - refreshCut)
+                        if not jumpTo or ffTrig < jumpTo then
+                            jumpTo = ffTrig
+                        end
+                    end
+                    if sim.bpRem > refreshCut then
+                        local bpTrig = sim.time + (sim.bpRem - refreshCut)
+                        if not jumpTo or bpTrig < jumpTo then
+                            jumpTo = bpTrig
+                        end
+                    end
+                    if not jumpTo or (jumpTo - startT) > 5.5 then
                         break
                     end
                     local step = (jumpTo - sim.time) + 0.02
@@ -865,14 +963,27 @@ function Rotation:Update()
         end
 
         if spell then
-            local _, cdStart, cdDur = ns.Trackers:GetSpellCD(spell.name)
+            local cdRem, cdStart, cdDur = ns.Trackers:GetSpellCD(spell.name)
+            local outOfRange = self:IsSpellOutOfRange(spell)
+            local readyIn = 0
+            if slot == 1 then
+                if spell.offGCD then
+                    readyIn = 0
+                else
+                    readyIn = sim.time
+                    if cdDur and cdDur > 1.6 and cdRem and cdRem > readyIn then
+                        readyIn = cdRem
+                    end
+                end
+            end
+
             local flashMode = nil
             if slot == 1 then
-                flashMode = self:ResolvePrimaryFlash(flashHint, waitTime)
+                flashMode = self:ResolvePrimaryFlash(flashHint, readyIn)
             elseif slot == 2 and (flashHint == "URGENT" or flashHint == "PROC") then
                 flashMode = flashHint
             end
-            ns.UI:SetPrioritySlot(slot, spell.icon, flashMode, cdStart, cdDur, spell.tag)
+            ns.UI:SetPrioritySlot(slot, spell.icon, flashMode, cdStart, cdDur, spell.tag, outOfRange, readyIn)
             self.lastQueue[slot] = { tag = spell.tag, name = spell.name, reason = reason or "rotation" }
             self:ApplySpellOutcome(sim, spell)
         else
