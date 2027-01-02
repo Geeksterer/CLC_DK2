@@ -24,13 +24,13 @@ local UnitIsUnit = UnitIsUnit
 local UnitGUID = UnitGUID
 local GetRuneType = GetRuneType
 local GetRuneCooldown = GetRuneCooldown
+local UnitAttackSpeed = UnitAttackSpeed
+local InCombatLockdown = InCombatLockdown
 
--- Frame geometry (v1.1.0 widened 442px HUD with 4x2 tracker grids on each side)
+-- Frame geometry (v1.0.2 widened 442px HUD with 4x2 tracker grids + optional Swing Timer)
 -- Left Grid (4x2 = 148x72) | Center Priority (72 + 4 + 34 = 110x72) | Right Grid (4x2 = 148x72)
 -- Total Width: 8 + 148 + 10 + 110 + 10 + 148 + 8 = 442px (Usable Inner Width: 426px)
 local FRAME_WIDTH = 442
-local FRAME_HEIGHT_RUNES = 126
-local FRAME_HEIGHT_NORUNES = 108
 local PAD = 8
 local ZONE_GAP = 10
 local ICON_GAP = 4
@@ -42,6 +42,7 @@ local SECONDARY_SIZE = 34
 local RUNE_BAR_HEIGHT = 14
 local RUNE_SEG_WIDTH = 66 -- 6*66 + 5*6 = 426px exact
 local RUNE_SEG_GAP = 6
+local SWING_BAR_HEIGHT = 10
 local BAR_HEIGHT = 18
 local RP_BAR_WIDTH = 250
 local STATUS_WIDTH = 110
@@ -81,6 +82,12 @@ UI.targetCast = {
     endTime = 0,
     notInterruptible = false,
     lastTargetGUID = nil,
+}
+UI.swing = {
+    active = false,
+    startTime = 0,
+    duration = 3.0,
+    lastSpeed = 3.0,
 }
 
 -- Format remaining timer cleanly for 34x34 icons
@@ -161,6 +168,42 @@ local function CreateGlowOverlay(parent)
     return glow
 end
 
+-- Create a crisp 2px solid red border used when a queued ability is out of range
+local function CreateRangeBorder(parent)
+    local border = CreateFrame("Frame", nil, parent)
+    border:SetPoint("TOPLEFT", parent, "TOPLEFT", -1, 1)
+    border:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 1, -1)
+    border:SetFrameLevel(parent:GetFrameLevel() + 3)
+
+    local t = 2
+    local top = border:CreateTexture(nil, "OVERLAY")
+    top:SetTexture(0.95, 0.14, 0.14, 0.95)
+    top:SetPoint("TOPLEFT", border, "TOPLEFT", 0, 0)
+    top:SetPoint("TOPRIGHT", border, "TOPRIGHT", 0, 0)
+    top:SetHeight(t)
+
+    local bottom = border:CreateTexture(nil, "OVERLAY")
+    bottom:SetTexture(0.95, 0.14, 0.14, 0.95)
+    bottom:SetPoint("BOTTOMLEFT", border, "BOTTOMLEFT", 0, 0)
+    bottom:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", 0, 0)
+    bottom:SetHeight(t)
+
+    local left = border:CreateTexture(nil, "OVERLAY")
+    left:SetTexture(0.95, 0.14, 0.14, 0.95)
+    left:SetPoint("TOPLEFT", border, "TOPLEFT", 0, -t)
+    left:SetPoint("BOTTOMLEFT", border, "BOTTOMLEFT", 0, t)
+    left:SetWidth(t)
+
+    local right = border:CreateTexture(nil, "OVERLAY")
+    right:SetTexture(0.95, 0.14, 0.14, 0.95)
+    right:SetPoint("TOPRIGHT", border, "TOPRIGHT", 0, -t)
+    right:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", 0, t)
+    right:SetWidth(t)
+
+    border:Hide()
+    return border
+end
+
 -- Create an individual icon slot (used for both priority buttons and tracker buttons)
 local function CreateIconButton(parent, name, size, isPrimary)
     local btn = CreateFrame("Frame", name, parent)
@@ -189,7 +232,7 @@ local function CreateIconButton(parent, name, size, isPrimary)
     textLayer:SetFrameLevel(cd:GetFrameLevel() + 2)
 
     local timerText = textLayer:CreateFontString(nil, "OVERLAY")
-    timerText:SetFont("Fonts\\FRIZQT__.TTF", isPrimary and 16 or 12, "OUTLINE")
+    timerText:SetFont("Fonts\\FRIZQT__.TTF", isPrimary and 20 or 12, "OUTLINE")
     timerText:SetPoint("CENTER", textLayer, "CENTER", 0, 0)
     timerText:SetTextColor(1, 1, 1, 1)
     btn.timerText = timerText
@@ -206,6 +249,7 @@ local function CreateIconButton(parent, name, size, isPrimary)
     tagText:SetTextColor(0.85, 0.85, 0.95, 0.9)
     btn.tagText = tagText
 
+    btn.rangeBorder = CreateRangeBorder(btn)
     btn.glow = CreateGlowOverlay(btn)
     btn.flashMode = nil
 
@@ -215,7 +259,7 @@ end
 function UI:Initialize()
     local f = CreateFrame("Frame", "CLC_DK2_MainFrame", UIParent)
     f:SetWidth(FRAME_WIDTH)
-    f:SetHeight(FRAME_HEIGHT_RUNES)
+    f:SetHeight(140)
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:RegisterForDrag("LeftButton")
@@ -449,6 +493,43 @@ function UI:Initialize()
         self.runeCache[visIdx] = { start = 0, duration = 10, ready = true, rType = 1 }
     end
 
+    -- 4B. DOCKED MELEE SWING TIMER BAR (Full inner width 426px, 10px tall, toggleable)
+    local swingBg = CreateFrame("Frame", "CLC_DK2_SwingBg", f)
+    swingBg:SetWidth(FRAME_WIDTH - (PAD * 2))
+    swingBg:SetHeight(SWING_BAR_HEIGHT)
+    swingBg:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 6,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    swingBg:SetBackdropColor(0.05, 0.04, 0.06, 0.95)
+    swingBg:SetBackdropBorderColor(0.45, 0.36, 0.24, 0.85)
+    self.swingBg = swingBg
+
+    local swingBar = CreateFrame("StatusBar", "CLC_DK2_SwingBar", swingBg)
+    swingBar:SetPoint("TOPLEFT", swingBg, "TOPLEFT", 1, -1)
+    swingBar:SetPoint("BOTTOMRIGHT", swingBg, "BOTTOMRIGHT", -1, 1)
+    swingBar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    swingBar:SetStatusBarColor(0.95, 0.82, 0.48, 0.95)
+    swingBar:SetMinMaxValues(0, 1)
+    swingBar:SetValue(0)
+    self.swingBar = swingBar
+
+    local swingLabel = swingBar:CreateFontString(nil, "OVERLAY")
+    swingLabel:SetFont("Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
+    swingLabel:SetPoint("LEFT", swingBar, "LEFT", 4, 0)
+    swingLabel:SetTextColor(0.92, 0.90, 0.84, 0.90)
+    swingLabel:SetText("SWING")
+    self.swingLabel = swingLabel
+
+    local swingTimeText = swingBar:CreateFontString(nil, "OVERLAY")
+    swingTimeText:SetFont("Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
+    swingTimeText:SetPoint("RIGHT", swingBar, "RIGHT", -4, 0)
+    swingTimeText:SetTextColor(1, 1, 1, 0.95)
+    swingTimeText:SetText("")
+    self.swingTimeText = swingTimeText
+
     -- 5. BOTTOM ROW: RUNIC POWER BAR (250px) + STATUS/SPEC BADGE (110px) + CLICKABLE MODE PILL (58px)
     local rpBg = CreateFrame("Frame", "CLC_DK2_RPBg", f)
     rpBg:SetWidth(RP_BAR_WIDTH)
@@ -626,6 +707,7 @@ function UI:Initialize()
     self:SetLocked(ns.db.locked)
     self:ClearAllSlots()
     self:UpdateRunes()
+    self:UpdateSwingTimer()
     self:UpdateRunicPower()
     self:UpdateRPTick()
     self:UpdateModePill()
@@ -636,23 +718,42 @@ function UI:Initialize()
     self:UpdateVisibility()
 end
 
--- Toggle docked 6-Rune strip cleanly and adjust frame height + bottom row anchor
+-- Toggle docked 6-Rune strip and Swing Timer cleanly and adjust frame height + anchors
 function UI:ApplyRuneBarLayout()
     if not self.frame or not self.rpBg or not self.runeStrip then return end
     local showRunes = (ns.db.showRuneBar ~= false)
+    local showSwing = (ns.db.showSwingTimer ~= false)
 
-    self.rpBg:ClearAllPoints()
+    local yCursor = PAD + PRIMARY_SIZE
+
     if showRunes then
+        yCursor = yCursor + 5
+        self.runeStrip:ClearAllPoints()
+        self.runeStrip:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -yCursor)
         self.runeStrip:Show()
-        self.frame:SetHeight(FRAME_HEIGHT_RUNES)
-        local bottomY = -(PAD + PRIMARY_SIZE + 5 + RUNE_BAR_HEIGHT + 4)
-        self.rpBg:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, bottomY)
+        yCursor = yCursor + RUNE_BAR_HEIGHT
     else
         self.runeStrip:Hide()
-        self.frame:SetHeight(FRAME_HEIGHT_NORUNES)
-        local bottomY = -(PAD + PRIMARY_SIZE + 6)
-        self.rpBg:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, bottomY)
     end
+
+    if self.swingBg then
+        if showSwing then
+            yCursor = yCursor + (showRunes and 4 or 5)
+            self.swingBg:ClearAllPoints()
+            self.swingBg:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -yCursor)
+            self.swingBg:Show()
+            yCursor = yCursor + SWING_BAR_HEIGHT
+        else
+            self.swingBg:Hide()
+        end
+    end
+
+    yCursor = yCursor + ((showRunes or showSwing) and 4 or 6)
+    self.rpBg:ClearAllPoints()
+    self.rpBg:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -yCursor)
+
+    local totalHeight = yCursor + BAR_HEIGHT + PAD
+    self.frame:SetHeight(totalHeight)
 end
 
 function UI:UpdateDragBarAnchor()
@@ -777,6 +878,127 @@ function UI:TickRunes(elapsed)
                 seg.text:SetText(format("%.1f", rem))
             end
         end
+    end
+end
+
+-- === MELEE SWING TIMER DRIVER (3.3.5a Main-Hand + Rune Strike) ===
+
+function UI:StartSwing(now)
+    now = now or GetTime()
+    local mhSpeed = (UnitAttackSpeed and UnitAttackSpeed("player")) or 3.0
+    if not mhSpeed or mhSpeed <= 0.1 then mhSpeed = 3.0 end
+    self.swing.active = true
+    self.swing.startTime = now
+    self.swing.duration = mhSpeed
+    self.swing.lastSpeed = mhSpeed
+end
+
+function UI:RescaleSwingSpeed()
+    local mhSpeed = (UnitAttackSpeed and UnitAttackSpeed("player")) or 3.0
+    if not mhSpeed or mhSpeed <= 0.1 then mhSpeed = 3.0 end
+    local oldSpeed = self.swing.lastSpeed or mhSpeed
+    self.swing.lastSpeed = mhSpeed
+
+    if not self.swing.active or oldSpeed <= 0.1 or oldSpeed == mhSpeed then
+        return
+    end
+
+    local now = GetTime()
+    local elapsed = now - self.swing.startTime
+    local frac = elapsed / oldSpeed
+    if frac < 0 then frac = 0 end
+    if frac > 1 then frac = 1 end
+
+    self.swing.duration = mhSpeed
+    self.swing.startTime = now - (frac * mhSpeed)
+end
+
+function UI:UpdateSwingTimer()
+    if not self.swingBar or ns.testMode then return end
+    if ns.db and ns.db.showSwingTimer == false then return end
+
+    if not InCombatLockdown() then
+        self.swing.active = false
+        self.swingBar:SetValue(0)
+        local mhSpeed = (UnitAttackSpeed and UnitAttackSpeed("player")) or 0
+        self.swingLabel:SetText("SWING")
+        if mhSpeed and mhSpeed > 0 then
+            self.swingTimeText:SetText(format("%.2fs", mhSpeed))
+        else
+            self.swingTimeText:SetText("")
+        end
+        self.swingBar:SetStatusBarColor(0.55, 0.50, 0.38, 0.65)
+        self.swingBg:SetBackdropBorderColor(0.35, 0.30, 0.22, 0.80)
+        return
+    end
+
+    self:TickSwingTimer(0)
+end
+
+function UI:TickSwingTimer(elapsed)
+    if ns.testMode or not self.swingBar or (ns.db and ns.db.showSwingTimer == false) then
+        return
+    end
+
+    local sw = self.swing
+    local rsQueued = ns.state and ns.state.runeStrikeQueued
+
+    if rsQueued then
+        self.swingLabel:SetText("|cff66eeffSWING [RS]|r")
+    else
+        self.swingLabel:SetText("SWING")
+    end
+
+    if not sw.active then
+        self.swingBar:SetValue(0)
+        if not InCombatLockdown() then
+            local mhSpeed = (UnitAttackSpeed and UnitAttackSpeed("player")) or 0
+            self.swingTimeText:SetText((mhSpeed and mhSpeed > 0) and format("%.2fs", mhSpeed) or "")
+        else
+            self.swingTimeText:SetText("READY")
+        end
+        if rsQueued then
+            self.swingBar:SetStatusBarColor(0.22, 0.82, 1.00, 0.90)
+            self.swingBg:SetBackdropBorderColor(0.28, 0.80, 1.00, 0.95)
+        else
+            self.swingBar:SetStatusBarColor(0.55, 0.50, 0.38, 0.65)
+            self.swingBg:SetBackdropBorderColor(0.35, 0.30, 0.22, 0.80)
+        end
+        return
+    end
+
+    local now = GetTime()
+    local dur = sw.duration or 3.0
+    if dur <= 0.1 then dur = 3.0 end
+    local dt = now - sw.startTime
+    local rem = dur - dt
+
+    if rem <= 0 then
+        sw.active = false
+        self.swingBar:SetValue(1)
+        self.swingTimeText:SetText("READY")
+        if rsQueued then
+            self.swingBar:SetStatusBarColor(0.22, 0.82, 1.00, 0.95)
+            self.swingBg:SetBackdropBorderColor(0.28, 0.80, 1.00, 0.95)
+        else
+            self.swingBar:SetStatusBarColor(0.85, 0.78, 0.52, 0.85)
+            self.swingBg:SetBackdropBorderColor(0.55, 0.46, 0.28, 0.90)
+        end
+        return
+    end
+
+    local frac = dt / dur
+    if frac < 0 then frac = 0 end
+    if frac > 1 then frac = 1 end
+    self.swingBar:SetValue(frac)
+    self.swingTimeText:SetText(format("%.1fs", rem))
+
+    if rsQueued then
+        self.swingBar:SetStatusBarColor(0.22, 0.82, 1.00, 0.95)
+        self.swingBg:SetBackdropBorderColor(0.28, 0.80, 1.00, 0.95)
+    else
+        self.swingBar:SetStatusBarColor(0.95, 0.82, 0.48, 0.95)
+        self.swingBg:SetBackdropBorderColor(0.55, 0.45, 0.26, 0.90)
     end
 end
 
@@ -1250,34 +1472,58 @@ function UI:UpdateVisibility()
     end
 end
 
-function UI:SetPrioritySlot(slotIdx, iconTexture, flashMode, cdStart, cdDur, subTag)
+function UI:SetPrioritySlot(slotIdx, iconTexture, flashMode, cdStart, cdDur, subTag, outOfRange, readyIn)
     local btn = self.priorityButtons[slotIdx]
     if not btn then return end
+
+    -- Priority slots never show the dark cooldown clock sweep (clean visibility + numeric countdown instead)
+    CooldownFrame_SetTimer(btn.cooldown, 0, 0, 0)
 
     if not iconTexture then
         btn.icon:SetTexture(0.08, 0.07, 0.09, 0.7)
         btn.icon:SetDesaturated(false)
+        btn.icon:SetVertexColor(1, 1, 1)
+        btn.icon:SetAlpha(1)
         btn.timerText:SetText("")
         btn.stackText:SetText("")
         btn.flashMode = nil
         btn.glow:Hide()
-        CooldownFrame_SetTimer(btn.cooldown, 0, 0, 0)
+        if btn.rangeBorder then btn.rangeBorder:Hide() end
         return
     end
 
     btn.icon:SetTexture(iconTexture)
-    btn.icon:SetDesaturated(false)
-    btn.icon:SetAlpha(1)
     btn.stackText:SetText(subTag or "")
-    btn.flashMode = flashMode
-    if not flashMode then
+
+    -- Out-of-range feedback: gentle desaturation/tint + crisp 2px red border across Slots 1-3
+    if outOfRange then
+        btn.icon:SetDesaturated(true)
+        btn.icon:SetVertexColor(0.76, 0.70, 0.70)
+        btn.icon:SetAlpha(0.92)
+        if btn.rangeBorder then btn.rangeBorder:Show() end
+        btn.flashMode = nil
         btn.glow:Hide()
+    else
+        btn.icon:SetDesaturated(false)
+        btn.icon:SetVertexColor(1, 1, 1)
+        btn.icon:SetAlpha(1)
+        if btn.rangeBorder then btn.rangeBorder:Hide() end
+        btn.flashMode = flashMode
+        if not flashMode then
+            btn.glow:Hide()
+        end
     end
 
-    if cdStart and cdDur and cdDur > 0 then
-        CooldownFrame_SetTimer(btn.cooldown, cdStart, cdDur, 1)
+    -- Top priority slot displays seconds countdown whenever the ability is not yet ready (waiting on runes/GCD/CD)
+    if slotIdx == 1 and readyIn and readyIn > 0.15 then
+        btn.timerText:SetText(format("%.1f", readyIn))
+        if readyIn <= 1.0 then
+            btn.timerText:SetTextColor(1.0, 0.92, 0.35, 1)
+        else
+            btn.timerText:SetTextColor(1.0, 1.0, 1.0, 1)
+        end
     else
-        CooldownFrame_SetTimer(btn.cooldown, 0, 0, 0)
+        btn.timerText:SetText("")
     end
 end
 
@@ -1414,6 +1660,7 @@ function UI:SetTestMode(enabled)
         self:ClearAllSlots()
         self:HideTargetCastBar()
         self:UpdateRunes()
+        self:UpdateSwingTimer()
         self:UpdateRunicPower()
         self:UpdateRPTick()
         self:UpdateModePill()
@@ -1431,6 +1678,15 @@ function UI:SetTestMode(enabled)
 
     self:UpdateModePill()
     PreviewRuneStrip(self)
+
+    -- Preview Melee Swing Timer bar
+    if self.swingBar and ns.db.showSwingTimer ~= false then
+        self.swingBar:SetValue(0.64)
+        self.swingBar:SetStatusBarColor(0.95, 0.82, 0.48, 0.95)
+        self.swingBg:SetBackdropBorderColor(0.55, 0.45, 0.26, 0.90)
+        self.swingLabel:SetText("SWING")
+        self.swingTimeText:SetText("1.2s")
+    end
 
     -- Preview Runic Power bar with active reserve tick
     self.rpBar:SetMinMaxValues(0, 100)
@@ -1593,9 +1849,9 @@ function UI:SetTestMode(enabled)
         self.alertBanner:Hide()
 
     else -- UNHOLY PvE
-        self:SetPrioritySlot(1, ns:GetSpellIcon(55090), "READY", 0, 0, "SS")
+        self:SetPrioritySlot(1, ns:GetSpellIcon(55090), "READY", 0, 0, "SS", false, 0.8)
         self:SetPrioritySlot(2, ns:GetSpellIcon(50842), "URGENT", 0, 0, "PST")
-        self:SetPrioritySlot(3, ns:GetSpellIcon(47541), nil, 0, 0, "DC")
+        self:SetPrioritySlot(3, ns:GetSpellIcon(45902), nil, 0, 0, "BS", true, 0)
 
         -- Left 4x2 (Slots 1-8)
         self:SetTrackerSlot(1, ns:GetSpellIcon(55095), 3.1, 0, true, "URGENT")   -- Frost Fever
@@ -1667,3 +1923,47 @@ function UI:SetTestMode(enabled)
         self:HideTargetCastBar()
     end
 end
+
+-- Lightweight Melee Swing Timer listener (3.3.5a MH melee + Rune Strike replacement)
+local RUNE_STRIKE_NAME = GetSpellInfo(56815) or "Rune Strike"
+local swingFrame = CreateFrame("Frame", "CLC_DK2_SwingFrame")
+swingFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+swingFrame:RegisterEvent("UNIT_ATTACK_SPEED")
+swingFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+
+swingFrame:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_REGEN_ENABLED" then
+        UI.swing.active = false
+        UI:UpdateSwingTimer()
+        return
+    elseif event == "UNIT_ATTACK_SPEED" then
+        local unit = ...
+        if unit == "player" then
+            UI:RescaleSwingSpeed()
+        end
+        return
+    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        if ns.db and ns.db.showSwingTimer == false then return end
+        local _, subEvent, srcGUID, _, _, _, _, _, spellId, spellName = ...
+        if srcGUID ~= UnitGUID("player") then return end
+
+        local isMHSwing = false
+        if subEvent == "SWING_DAMAGE" or subEvent == "SWING_MISSED" then
+            -- Dual-wield heuristic: if an off-hand is equipped, ignore rapid secondary hits inside 45% of MH swing
+            local mhSpeed, ohSpeed = UnitAttackSpeed("player")
+            local now = GetTime()
+            if ohSpeed and UI.swing.active and (now - UI.swing.startTime) < ((mhSpeed or 2.6) * 0.45) then
+                return
+            end
+            isMHSwing = true
+        elseif (subEvent == "SPELL_DAMAGE" or subEvent == "SPELL_MISSED")
+            and (spellId == 56815 or spellName == RUNE_STRIKE_NAME) then
+            -- Rune Strike replaces the main-hand melee swing in 3.3.5a
+            isMHSwing = true
+        end
+
+        if isMHSwing then
+            UI:StartSwing(GetTime())
+        end
+    end
+end)
